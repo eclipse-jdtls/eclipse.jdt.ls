@@ -85,6 +85,42 @@ public class FormatterManagerTest {
 		assertTrue(descriptionIndex < settingIndex, "The description must come before the setting it describes");
 	}
 
+	/**
+	 * Regression test: a non-promoted option whose current value contains "--" must not break the
+	 * generated XML. These values come from the project's actual current settings - not something
+	 * this class controls - so this is a real boundary, not a theoretical case: before the fix, this
+	 * produced "<!-- <setting ... value="a--b"/> -->", which XML forbids ("--" can't occur anywhere
+	 * inside a comment), and readSettingsFromStream would reject the entire generated template.
+	 */
+	@Test
+	public void testNonPromotedValueContainingDoubleHyphenDoesNotBreakXml() throws Exception {
+		Map<String, String> settings = new HashMap<>();
+		settings.put(DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT, "100");
+		String nonPromotedId = DefaultCodeFormatterConstants.FORMATTER_INDENT_SWITCHSTATEMENTS_COMPARE_TO_SWITCH;
+		settings.put(nonPromotedId, "a--b");
+
+		String xml = FormatterManager.generateSettingsTemplate(settings, "MyProfile");
+
+		assertFalse(xml.contains("value=\"a--b\""), "A literal \"--\" must never appear inside the generated comment text");
+		// The whole template, including this commented-out entry, must still be valid, parseable XML.
+		Map<String, String> parsed = FormatterManager.readSettingsFromStream(toInputSource(xml), "MyProfile");
+		assertFalse(parsed.containsKey(nonPromotedId), "Still commented out, so still not active");
+
+		// Simulate a user manually uncommenting this one line - the hyphen-encoding must be reversible,
+		// not just XML-safe, so the value they get back matches what was actually configured. Isolate
+		// just this entry's own "<!-- ... -->" span via its unique id, rather than a blind string
+		// replace, since many other commented entries share the same "-->" closing text.
+		int idIndex = xml.indexOf("id=\"" + nonPromotedId + "\"");
+		assertTrue(idIndex > 0, "sanity check: the non-promoted setting must be present");
+		int lineStart = xml.lastIndexOf("<!--", idIndex);
+		int lineEnd = xml.indexOf("-->", idIndex) + "-->".length();
+		String commentedLine = xml.substring(lineStart, lineEnd);
+		String uncommentedLine = commentedLine.replace("<!-- ", "").replace(" -->", "").replace("&#45;", "-");
+		String uncommented = xml.replace(commentedLine, uncommentedLine);
+		Map<String, String> parsedAfterUncommenting = FormatterManager.readSettingsFromStream(toInputSource(uncommented), "MyProfile");
+		assertEquals("a--b", parsedAfterUncommenting.get(nonPromotedId), "Uncommenting must recover the exact original value");
+	}
+
 	@Test
 	public void testDefaultProfileNameUsedWhenNoneGiven() throws Exception {
 		Map<String, String> settings = FormatterHandler.getCombinedDefaultFormatterSettings();

@@ -263,7 +263,7 @@ public class FormatterManager {
 		Map<String, String> remaining = new TreeMap<>(currentSettings);
 		PROMOTED_SETTINGS.keySet().forEach(remaining::remove);
 		for (Map.Entry<String, String> entry : remaining.entrySet()) {
-			sb.append("\t<!-- ").append(settingElement(entry.getKey(), entry.getValue())).append(" -->\n");
+			sb.append("\t<!-- ").append(commentedSettingElement(entry.getKey(), entry.getValue())).append(" -->\n");
 		}
 
 		sb.append('\n').append("</").append(XML_NODE_PROFILE).append(">\n");
@@ -276,11 +276,33 @@ public class FormatterManager {
 				+ ' ' + XML_ATTRIBUTE_VALUE + "=\"" + escapeXmlAttribute(value) + "\"/>";
 	}
 
+	/**
+	 * Like {@link #settingElement}, but for a {@code <setting>} that's about to be wrapped in an XML
+	 * comment (the long tail of non-promoted options) rather than left live. Plain {@link
+	 * #escapeXmlAttribute} isn't enough there: it never touches hyphens, but a value containing "--"
+	 * (e.g. a custom {@code disabling_tag}/{@code enabling_tag} - these come from the project's
+	 * actual current settings, not something this class controls) would land inside an XML comment
+	 * verbatim, and XML comments must never contain "--" anywhere in their text - producing a
+	 * template {@link #readSettingsFromStream} itself can't parse. Hyphens are encoded as character
+	 * references rather than stripped/altered so the value still decodes back correctly as a normal
+	 * attribute if a user removes the comment markers around this line.
+	 */
+	private static String commentedSettingElement(String id, String value) {
+		return '<' + XML_NODE_SETTING + ' ' + XML_ATTRIBUTE_ID + "=\"" + escapeXmlAttributeForComment(id) + '"'
+				+ ' ' + XML_ATTRIBUTE_VALUE + "=\"" + escapeXmlAttributeForComment(value) + "\"/>";
+	}
+
 	private static String escapeXmlAttribute(String value) {
 		if (value == null) {
 			return "";
 		}
 		return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+	}
+
+	private static String escapeXmlAttributeForComment(String value) {
+		// Order matters: escape normally first, then neutralize hyphens - a character reference's own
+		// "&" must not be re-escaped by a second pass of escapeXmlAttribute.
+		return escapeXmlAttribute(value).replace("-", "&#45;");
 	}
 
 	/**
