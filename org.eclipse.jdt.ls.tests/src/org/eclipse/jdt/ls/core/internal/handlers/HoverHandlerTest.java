@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -28,9 +29,13 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jdt.core.IClassFile;
 import org.eclipse.jdt.core.IClasspathAttribute;
 import org.eclipse.jdt.core.IClasspathEntry;
@@ -40,6 +45,10 @@ import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.manipulation.CoreASTProvider;
+import org.eclipse.jdt.internal.core.JavaModelManager;
+import org.eclipse.jdt.internal.core.search.processing.IJob;
 import org.eclipse.jdt.ls.core.internal.ClassFileUtil;
 import org.eclipse.jdt.ls.core.internal.DependencyUtil;
 import org.eclipse.jdt.ls.core.internal.JDTUtils;
@@ -121,6 +130,142 @@ public class HoverHandlerTest extends AbstractProjectsManagerBasedTest {
 		assertEquals("java.Foo", signature.getValue(), "Unexpected hover " + signature);
 		String doc = hover.getContents().getLeft().get(1).getLeft();
 		assertEquals("This is foo", doc, "Unexpected hover " + doc);
+	}
+
+	/**
+	 * Keeps the indexer busy until the returned latch is released: a search
+	 * with WAIT_UNTIL_READY_TO_SEARCH waits for it.
+	 */
+	private static CountDownLatch keepIndexerBusy() throws InterruptedException {
+		CountDownLatch running = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		JavaModelManager.getIndexManager().request(new IJob() {
+
+			@Override
+			public boolean belongsTo(String jobFamily) {
+				return false;
+			}
+
+			@Override
+			public void cancel() {
+				release.countDown();
+			}
+
+			@Override
+			public void ensureReadyToRun() {
+				// nothing to prepare
+			}
+
+			@Override
+			public boolean execute(IProgressMonitor progressMonitor) {
+				running.countDown();
+				try {
+					release.await(60, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return true;
+			}
+
+			@Override
+			public String getJobFamily() {
+				return "HoverHandlerTest";
+			}
+		});
+		assertTrue(running.await(30, TimeUnit.SECONDS));
+		return release;
+	}
+
+	/**
+	 * Hovers while the indexer is busy, and fails if the hover waits for it.
+	 */
+	private Hover hoverWhileIndexing(TextDocumentPositionParams position) throws Exception {
+		CountDownLatch release = keepIndexerBusy();
+		try {
+			return CompletableFuture.supplyAsync(() -> handler.hover(position, monitor)).get(10, TimeUnit.SECONDS);
+		} finally {
+			release.countDown();
+		}
+	}
+
+	private String getTitleHoverWhileIndexing(ICompilationUnit cu, int line, int character) throws Exception {
+		Hover hover = hoverWhileIndexing(getParams(createHoverRequest(cu, line, character)));
+		assertNotNull(hover);
+		assertFalse(hover.getContents().getLeft().isEmpty(), "Unexpected empty hover");
+		return hover.getContents().getLeft().get(0).getRight().getValue();
+	}
+
+	@Test
+	public void testHoverOnResolvedTypeDoesNotWaitForIndexing() throws Exception {
+		// Hovers on String in main(String[] args)
+		Hover hover = hoverWhileIndexing(getParams(createHoverRequest("src/java/Foo.java", 7, 26)));
+		assertNotNull(hover);
+		MarkedString signature = hover.getContents().getLeft().get(0).getRight();
+		assertEquals("java.lang.String", signature.getValue(), "Unexpected hover " + signature);
+	}
+
+	@Test
+	public void testHoverOnGenericAndNestedTypesDoesNotWaitForIndexing() throws Exception {
+		IPackageFragment pack = sourceFolder.createPackageFragment("hover", false, null);
+		//@formatter:off
+		String content = "package hover;\n"
+				+ "public class Outer {\n"
+				+ "	static class Inner {}\n"
+				+ "	java.util.List<String> list;\n"
+				+ "	java.util.Map.Entry<String, Integer> entry;\n"
+				+ "	Inner inner;\n"
+				+ "}\n";
+		//@formatter:on
+		ICompilationUnit cu = pack.createCompilationUnit("Outer.java", content, false, null);
+		assertEquals("java.util.List<String>", getTitleHoverWhileIndexing(cu, 3, 12));
+		assertEquals("java.util.Map.Entry<String, Integer>", getTitleHoverWhileIndexing(cu, 4, 17));
+		assertEquals("hover.Outer.Inner", getTitleHoverWhileIndexing(cu, 5, 3));
+	}
+
+	/**
+	 * The search finds no reference to a type that is only inferred, so the hover
+	 * on such a var used to be empty.
+	 */
+	@Test
+	public void testHoverOnVarWithInferredTypeNotInFile() throws Exception {
+		importProjects("eclipse/java11");
+		project = WorkspaceHelper.getProject("java11");
+		IJavaProject javaProject = JavaCore.create(project);
+		IPackageFragment pack = javaProject.getPackageFragmentRoot(project.getFolder("src/main/java")).createPackageFragment("hover", false, null);
+		//@formatter:off
+		String content = "package hover;\n"
+				+ "public class Chars {\n"
+				+ "	void chars() {\n"
+				+ "		var chars = \"a\".chars();\n"
+				+ "	}\n"
+				+ "}\n";
+		//@formatter:on
+		ICompilationUnit cu = pack.createCompilationUnit("Chars.java", content, false, null);
+		assertEquals("java.util.stream.IntStream", getTitleHover(cu, 3, 3));
+	}
+
+	/**
+	 * A hover in a unit other than the active one neither waits for the indexer
+	 * nor replaces the shared AST of the active unit.
+	 */
+	@Test
+	public void testHoverInActiveAndNonActiveUnits() throws Exception {
+		IPackageFragment pack = sourceFolder.createPackageFragment("hover", false, null);
+		ICompilationUnit active = pack.createCompilationUnit("Active.java", "package hover;\npublic class Active {\n	Other other;\n}\n", false, null);
+		ICompilationUnit other = pack.createCompilationUnit("Other.java", "package hover;\npublic class Other {\n	Active active;\n}\n", false, null);
+		CoreASTProvider astProvider = CoreASTProvider.getInstance();
+		try {
+			astProvider.setActiveJavaElement(active);
+			CompilationUnit ast = astProvider.getAST(active, CoreASTProvider.WAIT_YES, monitor);
+			assertNotNull(ast);
+			assertEquals("hover.Active", getTitleHoverWhileIndexing(other, 2, 3));
+			assertSame(ast, astProvider.getCachedAST());
+			assertEquals("hover.Other", getTitleHoverWhileIndexing(active, 2, 3));
+			assertSame(ast, astProvider.getCachedAST());
+		} finally {
+			astProvider.setActiveJavaElement(null);
+			astProvider.disposeAST();
+		}
 	}
 
 	@Test
@@ -388,6 +533,30 @@ public class HoverHandlerTest extends AbstractProjectsManagerBasedTest {
 		Hover hover = handler.hover(position, monitor);
 		assertNotNull(hover);
 		assertTrue(hover.getContents().getLeft().isEmpty(), "Unexpected hover ");
+	}
+
+	/**
+	 * The binding check never reports an unresolved type as resolved: the hover
+	 * still uses the search, so it waits for the indexer and shows nothing.
+	 */
+	@Test
+	public void testHoverUnresolvedTypeStillUsesTheSearch() throws Exception {
+		importProjects("eclipse/unresolvedtype");
+		project = WorkspaceHelper.getProject("unresolvedtype");
+		handler = new HoverHandler(preferenceManager);
+		TextDocumentPositionParams position = getParams(createHoverRequest("src/pckg/Foo.java", 2, 31));
+		CountDownLatch release = keepIndexerBusy();
+		try {
+			CompletableFuture<Hover> hover = CompletableFuture.supplyAsync(() -> handler.hover(position, monitor));
+			Thread.sleep(500);
+			assertFalse(hover.isDone(), "an unresolved type must not be answered from the AST");
+			release.countDown();
+			Hover result = hover.get(30, TimeUnit.SECONDS);
+			assertNotNull(result);
+			assertTrue(result.getContents().getLeft().isEmpty(), "Unexpected hover " + result.getContents());
+		} finally {
+			release.countDown();
+		}
 	}
 
 	@Test
