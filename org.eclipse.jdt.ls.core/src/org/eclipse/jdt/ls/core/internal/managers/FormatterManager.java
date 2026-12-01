@@ -147,27 +147,30 @@ public class FormatterManager {
 	static {
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT, "Specify the length of the page. Beyond this length, the formatter will try to split the code. Defaults to 120.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_LINE_LENGTH, "Specify the line length for comments. Defaults to 80.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_JOIN_WRAPPED_LINES, "Specify whether the formatter can join wrapped lines or not.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_USE_ON_OFF_TAGS, "Use the disabling and enabling tags defined respectively by the disabling_tag and the enabling_tag options.");
+		// Real JDT default is true, but jdt.ls's own getJavaLSDefaultFormatterSettings() overrides it
+		// to false - stating jdt.ls's actual effective default here, not JDT core's raw one, since
+		// that's what the generated file's live value will actually show for this option.
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_JOIN_WRAPPED_LINES, "Specify whether the formatter can join wrapped lines or not. Defaults to false.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_USE_ON_OFF_TAGS, "Use the disabling and enabling tags defined respectively by the disabling_tag and the enabling_tag options. Defaults to true.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_DISABLING_TAG, "Define the tag to put in a comment to disable the formatting. Defaults to @formatter:off.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ENABLING_TAG, "Define the tag to put in a comment to enable the formatting. Defaults to @formatter:on.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_PARAMETER_DESCRIPTION, "Control whether description of Javadoc parameters are indented.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_ROOT_TAGS, "Control whether Javadoc root tags are indented.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_DESCREIPTIONS_GROUPED, "Control whether descriptions and names in Javadoc root tags should be aligned and grouped by tag type.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_NAMES_DESCRIPTIONS, "Control whether names and descriptions in Javadoc root tags should be aligned.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_CLEAR_BLANK_LINES_IN_JAVADOC_COMMENT, "Control whether blank lines are cleared inside Javadoc comments.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BLANK_LINES_BETWEEN_IMPORT_GROUPS, "Control blank lines between import groups.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_LINE_COMMENT, "Control whether single line comments are formatted.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_BLOCK_COMMENT, "Control whether multiple line comments are formatted.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_JAVADOC_COMMENT, "Control whether Javadoc comments are formatted.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_PARAMETER_DESCRIPTION, "Control whether description of Javadoc parameters are indented. Defaults to true.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_ROOT_TAGS, "Control whether Javadoc root tags are indented. Defaults to true.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_DESCREIPTIONS_GROUPED, "Control whether descriptions and names in Javadoc root tags should be aligned and grouped by tag type. Defaults to true.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_NAMES_DESCRIPTIONS, "Control whether names and descriptions in Javadoc root tags should be aligned. Defaults to true.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_CLEAR_BLANK_LINES_IN_JAVADOC_COMMENT, "Control whether blank lines are cleared inside Javadoc comments. Defaults to false.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BLANK_LINES_BETWEEN_IMPORT_GROUPS, "Control blank lines between import groups. Defaults to 1.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_LINE_COMMENT, "Control whether single line comments are formatted. Defaults to true.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_BLOCK_COMMENT, "Control whether multiple line comments are formatted. Defaults to true.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_JAVADOC_COMMENT, "Control whether Javadoc comments are formatted. Defaults to true.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_PARENTHESES_POSITIONS_IN_METHOD_INVOCATION, "Position parentheses in method invocations. Defaults to common_lines.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_LOOP_BODY_BLOCK_ON_ONE_LINE, "Control whether a loop body block should be kept on one line.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_ANONYMOUS_TYPE_DECLARATION_ON_ONE_LINE, "Control whether an anonymous type declaration should be kept on one line.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_TYPE_DECLARATION_ON_ONE_LINE, "Control whether a type declaration should be kept on one line.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_METHOD_BODY_ON_ONE_LINE, "Control whether a method body should be kept on one line.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_CLOSING_ANGLE_BRACKET_IN_TYPE_ARGUMENTS, "Insert a space after the closing angle bracket in type arguments.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_OPENING_BRACE_IN_ARRAY_INITIALIZER, "Insert a space after the opening brace in an array initializer.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_BEFORE_CLOSING_BRACE_IN_ARRAY_INITIALIZER, "Insert a space before the closing brace in an array initializer.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_LOOP_BODY_BLOCK_ON_ONE_LINE, "Control whether a loop body block should be kept on one line. Defaults to one_line_never.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_ANONYMOUS_TYPE_DECLARATION_ON_ONE_LINE, "Control whether an anonymous type declaration should be kept on one line. Defaults to one_line_never.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_TYPE_DECLARATION_ON_ONE_LINE, "Control whether a type declaration should be kept on one line. Defaults to one_line_never.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_METHOD_BODY_ON_ONE_LINE, "Control whether a method body should be kept on one line. Defaults to one_line_never.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_CLOSING_ANGLE_BRACKET_IN_TYPE_ARGUMENTS, "Insert a space after the closing angle bracket in type arguments. Defaults to not inserting a space.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_OPENING_BRACE_IN_ARRAY_INITIALIZER, "Insert a space after the opening brace in an array initializer. Defaults to not inserting a space.");
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_BEFORE_CLOSING_BRACE_IN_ARRAY_INITIALIZER, "Insert a space before the closing brace in an array initializer. Defaults to not inserting a space.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BRACE_POSITION_FOR_BLOCK, "Specify the position of a block's opening brace. Defaults to end_of_line.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ALIGNMENT_FOR_ENUM_CONSTANTS, "Specify the wrapping/alignment style for enum constants.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ALIGNMENT_FOR_PARAMETERS_IN_METHOD_DECLARATION, "Specify the wrapping/alignment style for parameters in a method declaration.");
