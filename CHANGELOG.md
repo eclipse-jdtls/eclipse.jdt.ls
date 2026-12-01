@@ -1,5 +1,50 @@
 # Change Log
 
+# [1.64.0 (December 3, 2026)](https://github.com/eclipse-jdtls/eclipse.jdt.ls/milestone/156?closed=1)
+
+ * enhancement - Add experimental on-demand project import strategy for Maven and Gradle (only fully import subprojects whose files you've opened). See [#3908](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3908).
+ * enhancement - For on-demand project import, go-to-definition should trigger project import. See [#3919](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3919).
+ * enhancement - Classpath-aware content assist for .jsh (JShell script) files. See [#3973](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3973). [#3978](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3978), [#3985](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3985).
+ * enhancement - Add per-workspace folder setting to configure the project name of imported Maven projects. See [#3948](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3948), [#3963](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3963).
+ * enhancement - Fix project name collisions when importing Maven projects with duplicate artifact IDs by adding the group id to the project name by default. See [#3987](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3987).
+ * enhancement - Implement quick fix to configure problem severity (ignore) at the project level. See [#3969](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3969).
+ * enhancement - Add confirmation support for "Inline" refactorings. See [#3960](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3960).
+ * enhancement - Extend confirmation support to all "Move" refactorings. See [#3953](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3953).
+ * enhancement - Add support for quick fix that adds a missing `requires` to the `module-info.java`. See [#3964](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3964).
+ * enhancement - Support adding needed `requires` entries to `module-info.java` when organizing imports. See [#3982](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3982).
+ * enhancement - Add snippets for Java 25+ features: `IO.println`, `IO.print` & `void main()`. See [#3939](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3939).
+ * enhancement - Various small completion performance improvements. See [#3737](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3737).
+ * enhancement - Add "Rename..." to the code action menu. See [#3965](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3965).
+ * enhancement - Mention that the Helix editor supports jdtls. See [#3971](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3971).
+ * enhancement - Add a command to generate a discoverable formatter settings file. See [#3989](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3989).
+ * enhancement - Add syntax highlighting for text blocks with `//language=java` comments. See [#3988](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3988).
+ * bug fix - Fix out of order/duplicated semantic tokens for a generic class with a bounded type parameter that extends a superclass. See [#3975](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3975).
+ * bug fix - Allow renaming a record's components from its accessor and its constructor. See [#3966](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3966).
+ * bug fix - Don't add trailing space after annotation autocompletion. See [#3961](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3961).
+ * bug fix - Log an error when `toRange`, `toLine` or `toOffset` get an empty buffer. See [#3958](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3958).
+ * bug fix - Document how to run the lombok tests suite. See [#3952](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3952).
+ * bug fix - Fix Android import with recent AGP versions and require Java 25 in the docs. See [#3951](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3951).
+ * bug fix - Honour the `projectOnly` search scope in incoming call hierarchy. See [#3943](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3943).
+ * bug fix - Fix file watchers to avoid detecting changes to directories called `src` outside the project folder. See [#3911](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3911).
+ * bug fix - Auto-enabled preview features aren't reconciled after a compiler bump, breaking invisible project builds. See [#3832](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3832).
+ * bug fix - Run the Gradle test projects on Gradle 9.8.1. See [#3922](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3922).
+ * bug fix - Follow up bug fix for logging configuration for test runs. See [#3937](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3937).
+ * bug fix - Configure Guice `CHILD` classloading to silence warnings on Java 21+. See [#3944](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3944).
+ * bug fix - Add missing `@Test` annotations to four quick fix tests. See [#3947](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3947).
+ * bug fix - Remove support for replacing ECJ with javac. See [#3946](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3946).
+ * bug fix - Rename two test classes that Surefire never ran. See [#3955](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3955).
+ * bug fix - Guard against calling `getChildren()` on a nonexistent type root when processing CodeLens. See [#3954](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3954).
+ * bug fix - Treat empty `java.format.settings.url`/`java.settings.url` as unset. See [#3967](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3967).
+ * bug fix - Fix UNC URI handling and canonical path matching on Windows. See [#4006](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/4006).
+ * bug fix - Skip installing contributed bundle when existing same-version bundle cannot be uninstalled. See [#4004](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/4004).
+ * build - GitHub Actions CI should fail when compilation fails. See [#3928](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3928).
+ * build - Copy `config_linux` into `config_unix` for BSD scripts expecting the distribution to be generated there. See [#3594](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3594).
+ * build - Bump com.google.guava:guava from 32.0.0-jre to 33.7.1-jre in /org.eclipse.jdt.ls.tests/projects/maven/typemismatch. See [#3991](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3991).
+ * build - Bump checkout, setup-java, and CodeQL GitHub Action versions. See [#3949](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3949).
+ * build - Make CodeRabbit less annoying. See [#3945](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3945).
+ * build - Bump tycho-version from 5.0.2 to 5.0.4. See [#3796](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3796).
+ * build - Bump bundled lombok to 1.18.48. See [#3887](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3887).
+
 # [1.63.0 (October 19, 2026)](https://github.com/eclipse-jdtls/eclipse.jdt.ls/milestone/155?closed=1)
 
  * bug fix - False positive "Flexible Constructor Bodies" errors appear when Lombok is enabled. See [#3930](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3930).
