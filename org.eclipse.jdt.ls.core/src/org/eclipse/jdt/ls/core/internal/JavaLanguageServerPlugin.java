@@ -85,6 +85,7 @@ public class JavaLanguageServerPlugin extends Plugin {
 
 	public static final String INITIALIZE_AFTER_JOB = "INITIALIZE_AFTER_JOB";
 	public static final String JDT_UI_PLUGIN = "org.eclipse.jdt.ui";
+	private static final String IDE_WORKBENCH_APPLICATION = "org.eclipse.ui.ide.workbench";
 	public static final String MANUAL = "Manual";
 	public static final String DIRECT = "Direct";
 	public static final String NATIVE = "Native";
@@ -254,6 +255,12 @@ public class JavaLanguageServerPlugin extends Plugin {
 			} catch (BundleException e) {
 				JavaLanguageServerPlugin.logException(e.getMessage(), e);
 			}
+		}
+		// When this bundle is merely activated inside the Eclipse IDE (e.g. as a dependency of
+		// LSP4E based tooling), org.eclipse.jdt.ui owns the preference node. Overriding it would
+		// make JDT features such as Organize Imports ignore the user's JDT UI preferences.
+		if (IDE_WORKBENCH_APPLICATION.equals(System.getProperty("eclipse.application"))) {
+			return;
 		}
 		// if preferenceNodeId is already set, we have to nullify it
 		// https://git.eclipse.org/c/jdt/eclipse.jdt.ui.git/commit/?id=4c731bc9cc7e1cfd2e67746171aede8d7719e9c1
