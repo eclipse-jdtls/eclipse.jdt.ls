@@ -172,7 +172,16 @@ public class HoverHandlerTest extends AbstractProjectsManagerBasedTest {
 				return "HoverHandlerTest";
 			}
 		});
-		assertTrue(running.await(30, TimeUnit.SECONDS));
+		boolean started = false;
+		try {
+			started = running.await(30, TimeUnit.SECONDS);
+		} finally {
+			if (!started) {
+				// the caller never gets the latch: do not leave the job blocking the indexer
+				release.countDown();
+			}
+		}
+		assertTrue(started, "The blocking indexer job did not start");
 		return release;
 	}
 
