@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.commons.io.FileUtils;
+import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
@@ -601,6 +602,31 @@ public class MavenProjectImporterTest extends AbstractMavenBasedTest {
 		// failing the import, so module1 is now imported as a valid Java project and is
 		// retained after cleaning up invalid projects.
 		assertEquals(1, javaProjects.length);
+	}
+
+	@Test
+	public void testFindContainerForLocationWithSymlinkAlias() throws Exception {
+		importProjects("maven/salut");
+		IProject[] projects = ProjectUtils.getAllProjects(false);
+		assertEquals(1, projects.length);
+		IProject project = projects[0];
+		Path realProjectDir = project.getLocation().toFile().toPath();
+		Path linkParent = Files.createTempDirectory("jdtls-link-test");
+		try {
+			Path symlinkDir = linkParent.resolve("salut-link");
+			try {
+				Files.createSymbolicLink(symlinkDir, realProjectDir);
+			} catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
+				// Symbolic links may require elevated privileges on some Windows setups
+				return;
+			}
+			File pomViaAlias = symlinkDir.resolve("pom.xml").toFile();
+			IContainer container = MavenProjectImporter.findContainerForLocation(org.eclipse.core.resources.ResourcesPlugin.getWorkspace().getRoot(), pomViaAlias);
+			assertNotNull(container);
+			assertEquals(project, container.getProject());
+		} finally {
+			FileUtils.deleteQuietly(linkParent.toFile());
+		}
 	}
 
 	private static class MavenUpdateProjectJobSpy extends JobChangeAdapter {

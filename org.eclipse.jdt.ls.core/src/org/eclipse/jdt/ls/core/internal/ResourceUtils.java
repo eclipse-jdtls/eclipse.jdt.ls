@@ -225,7 +225,7 @@ public final class ResourceUtils {
 		URI uri = URI.create(uriStr);
 		if ("file".equals(uri.getScheme())) {
 			try {
-				uri = new URI(uri.getScheme(), null, uri.getPath(), null, null);
+				uri = new URI(uri.getScheme(), uri.getAuthority(), uri.getPath(), null, null);
 			} catch (URISyntaxException e) {
 				JavaLanguageServerPlugin.logException(e.getMessage(), e);
 			}
@@ -241,6 +241,14 @@ public final class ResourceUtils {
 		for (IPath path : paths) {
 			if (path.isPrefixOf(location)) {
 				return true;
+			}
+		}
+		IPath canonicalLocation = FileUtil.canonicalPath(location);
+		if (canonicalLocation != null && !canonicalLocation.equals(location)) {
+			for (IPath path : paths) {
+				if (path.isPrefixOf(canonicalLocation)) {
+					return true;
+				}
 			}
 		}
 		return false;

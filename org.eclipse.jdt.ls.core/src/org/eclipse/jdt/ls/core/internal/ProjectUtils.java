@@ -35,6 +35,7 @@ import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.codehaus.plexus.util.DirectoryScanner;
 import org.eclipse.buildship.core.internal.configuration.GradleProjectNature;
+import org.eclipse.core.internal.utils.FileUtil;
 import org.eclipse.core.resources.ICommand;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
@@ -344,9 +345,18 @@ public final class ProjectUtils {
 
 	public static List<IProject> getVisibleProjects(IPath workspaceRoot) {
 		List<IProject> projects = new ArrayList<>();
+		IPath canonicalWorkspaceRoot = FileUtil.canonicalPath(workspaceRoot);
 		for (IProject project : ResourcesPlugin.getWorkspace().getRoot().getProjects()) {
-			if (project.exists() && isVisibleProject(project) && workspaceRoot.isPrefixOf(project.getLocation())) {
-				projects.add(project);
+			if (project.exists() && isVisibleProject(project)) {
+				IPath projectLocation = project.getLocation();
+				if (projectLocation != null) {
+					IPath canonicalProjectLocation = FileUtil.canonicalPath(projectLocation);
+					if (workspaceRoot.isPrefixOf(projectLocation)
+							|| (canonicalWorkspaceRoot != null && canonicalProjectLocation != null
+									&& canonicalWorkspaceRoot.isPrefixOf(canonicalProjectLocation))) {
+						projects.add(project);
+					}
+				}
 			}
 		}
 
@@ -659,9 +669,13 @@ public final class ProjectUtils {
 	 */
 	public static IProject getProjectFromUri(String uri) {
 		IPath uriPath = ResourceUtils.canonicalFilePathFromURI(uri);
+		if (uriPath == null) {
+			return null;
+		}
 		IProject[] projects = ResourcesPlugin.getWorkspace().getRoot().getProjects();
 		for (IProject project : projects) {
-			if (project.getLocation().equals(uriPath)) {
+			IPath location = project.getLocation();
+			if (location != null && (location.equals(uriPath) || uriPath.equals(FileUtil.canonicalPath(location)))) {
 				return project;
 			}
 		}

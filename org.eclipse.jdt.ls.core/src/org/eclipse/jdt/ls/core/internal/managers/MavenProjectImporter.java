@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.internal.resources.Workspace;
+import org.eclipse.core.internal.utils.FileUtil;
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
@@ -240,13 +241,13 @@ public class MavenProjectImporter extends AbstractProjectImporter {
 		//Separate existing projects from new ones
 		for (MavenProjectInfo projectInfo : files) {
 			File pom = projectInfo.getPomFile();
-			IContainer container = root.getContainerForLocation(new Path(pom.getAbsolutePath()));
+			IContainer container = findContainerForLocation(root, pom);
 			// getContainerForLocation() will return the nearest container for the given path,
 			// if the project has been imported, container.getProject() will return the imported IProject
 			// otherwise, container.getProject() will return the root level project
 			File parentPom = getParentPomFile(projectInfo);
 			if (container != null && parentPom != null) {
-				IContainer parentContainer = root.getContainerForLocation(new Path(parentPom.getAbsolutePath()));
+				IContainer parentContainer = findContainerForLocation(root, parentPom);
 				if (parentContainer != null && Objects.equals(container.getProject(), parentContainer.getProject())) {
 					container = null;
 				}
@@ -444,6 +445,33 @@ public class MavenProjectImporter extends AbstractProjectImporter {
 		} catch (InterruptedException e) {
 			throw new OperationCanceledException();
 		}
+	}
+
+	public static IContainer findContainerForLocation(IWorkspaceRoot root, File file) {
+		IPath location = new Path(file.getAbsolutePath());
+		IContainer container = root.getContainerForLocation(location);
+		if (container != null) {
+			return container;
+		}
+		IPath canonicalLocation = FileUtil.canonicalPath(location);
+		if (canonicalLocation == null) {
+			return null;
+		}
+		IProject bestMatch = null;
+		int bestSegments = -1;
+		for (IProject project : root.getProjects(IContainer.INCLUDE_HIDDEN)) {
+			IPath projectLocation = project.getLocation();
+			if (projectLocation == null) {
+				continue;
+			}
+			IPath canonicalProjectLocation = FileUtil.canonicalPath(projectLocation);
+			if (canonicalProjectLocation != null && canonicalProjectLocation.isPrefixOf(canonicalLocation)
+					&& canonicalProjectLocation.segmentCount() > bestSegments) {
+				bestMatch = project;
+				bestSegments = canonicalProjectLocation.segmentCount();
+			}
+		}
+		return bestMatch;
 	}
 
 	public boolean isMavenProject() {
