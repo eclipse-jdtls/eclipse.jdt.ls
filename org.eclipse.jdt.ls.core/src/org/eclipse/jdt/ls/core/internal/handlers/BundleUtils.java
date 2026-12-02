@@ -138,7 +138,9 @@ public final class BundleUtils {
 						}
 
 						// Uninstall the singleton bundle if the location or version is not equal
-						if (!uninstallBundle(bundlesToStart, toRefresh, bundles[0])) {
+						if (selfExcludedFromDependencyClosure(bundles[0])) {
+							uninstallBundle(bundlesToStart, toRefresh, bundles[0]);
+						} else {
 							if (bundles[0].getVersion().equals(currentBundleVersion)) {
 								JavaLanguageServerPlugin.logInfo("Skipping " + location + " because " + bundles[0].getSymbolicName() + " " + bundles[0].getVersion() + " is already installed and required by " + IConstants.PLUGIN_ID + ".");
 							} else {
@@ -154,7 +156,9 @@ public final class BundleUtils {
 							if (bundle.getVersion().equals(currentBundleVersion)) {
 								if (bundle.getLocation().equals(location)) {
 									shouldSkip = true;
-								} else if (!uninstallBundle(bundlesToStart, toRefresh, bundle)) {
+								} else if (selfExcludedFromDependencyClosure(bundle)) {
+									uninstallBundle(bundlesToStart, toRefresh, bundle);
+								} else {
 									// Skip non-singleton bundle if the same version is already installed and cannot be uninstalled
 									JavaLanguageServerPlugin.logInfo("Skipping " + location + " because " + bundle.getSymbolicName() + " " + bundle.getVersion() + " is already installed and required by " + IConstants.PLUGIN_ID + ".");
 									shouldSkip = true;
@@ -220,15 +224,11 @@ public final class BundleUtils {
 	 *         JDT LS.
 	 * @throws BundleException
 	 */
-	private static boolean uninstallBundle(Set<Bundle> bundlesToStart, Set<Bundle> toRefresh, Bundle bundle) throws BundleException {
-		if (selfExcludedFromDependencyClosure(bundle)) {
-			bundle.uninstall();
-			JavaLanguageServerPlugin.logInfo("Uninstalled " + bundle.getLocation());
-			toRefresh.add(bundle);
-			bundlesToStart.remove(bundle);
-			return true;
-		}
-		return false;
+	private static void uninstallBundle(Set<Bundle> bundlesToStart, Set<Bundle> toRefresh, Bundle bundle) throws BundleException {
+		bundle.uninstall();
+		JavaLanguageServerPlugin.logInfo("Uninstalled " + bundle.getLocation());
+		toRefresh.add(bundle);
+		bundlesToStart.remove(bundle);
 	}
 
 	private static boolean selfExcludedFromDependencyClosure(Bundle bundle) {
