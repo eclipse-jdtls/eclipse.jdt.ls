@@ -19,8 +19,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IConfigurationElement;
@@ -389,6 +394,116 @@ public class BundleUtilsTest extends AbstractProjectsManagerBasedTest {
 		assertThrows(CoreException.class, () -> {
 			BundleUtils.loadBundles(Arrays.asList(new String[] { "Fakedlocation" }));
 		});
+	}
+
+	@Test
+	public void testSkipAlreadyInstalledNonSingletonBundleRequiredByJdtLs() throws Exception {
+		Bundle existing = Platform.getBundle("com.google.gson");
+		assertNotNull(existing);
+		Path tempJar = createManifestOnlyBundleJar(existing.getSymbolicName(), existing.getVersion().toString(), false);
+		try {
+			BundleUtils.loadBundles(Arrays.asList(tempJar.toString()));
+			BundleContext context = JavaLanguageServerPlugin.getBundleContext();
+			assertNull(context.getBundle(getBundleLocation(tempJar.toString(), true)));
+			assertTrue(existing.getState() != Bundle.UNINSTALLED);
+		} finally {
+			Files.deleteIfExists(tempJar);
+		}
+	}
+
+	@Test
+	public void testSkipAlreadyInstalledSingletonBundleRequiredByJdtLs() throws Exception {
+		Bundle existing = Platform.getBundle(IConstants.PLUGIN_ID);
+		assertNotNull(existing);
+		Path tempJar = createManifestOnlyBundleJar(existing.getSymbolicName(), existing.getVersion().toString(), true);
+		try {
+			BundleUtils.loadBundles(Arrays.asList(tempJar.toString()));
+			BundleContext context = JavaLanguageServerPlugin.getBundleContext();
+			assertNull(context.getBundle(getBundleLocation(tempJar.toString(), true)));
+			assertEquals(Bundle.ACTIVE, existing.getState());
+		} finally {
+			Files.deleteIfExists(tempJar);
+		}
+	}
+
+	@Test
+	public void testFailDifferentVersionSingletonBundleRequiredByJdtLs() throws Exception {
+		Bundle existing = Platform.getBundle(IConstants.PLUGIN_ID);
+		assertNotNull(existing);
+		String differentVersion = (existing.getVersion().getMajor() + 1) + ".0.0";
+		Path tempJar = createManifestOnlyBundleJar(existing.getSymbolicName(), differentVersion, true);
+		try {
+			assertThrows(CoreException.class, () -> {
+				BundleUtils.loadBundles(Arrays.asList(tempJar.toString()));
+			});
+			BundleContext context = JavaLanguageServerPlugin.getBundleContext();
+			assertNull(context.getBundle(getBundleLocation(tempJar.toString(), true)));
+			assertEquals(Bundle.ACTIVE, existing.getState());
+		} finally {
+			Files.deleteIfExists(tempJar);
+		}
+	}
+
+	/**
+	 * Regression test for a non-singleton array-index bug: the already-installed, non-singleton
+	 * {@code com.google.gson} bundle (real, required by {@link IConstants#PLUGIN_ID}) is left in
+	 * place as a version-mismatched decoy at {@code bundles[0]}, while a second, synthetic duplicate
+	 * (NOT required by anything, so safe to uninstall) sits at a different array position and
+	 * actually matches the version being loaded. A correct implementation must check the safety of
+	 * the bundle it's actually considering, not whatever happens to be at index 0 - otherwise a safe
+	 * duplicate is wrongly treated as unsafe, and the new bundle is wrongly skipped instead of
+	 * replacing it.
+	 */
+	@Test
+	public void testNonSingletonUsesItsOwnDependencyClosureNotBundlesZero() throws Exception {
+		Bundle existing = Platform.getBundle("com.google.gson");
+		assertNotNull(existing);
+
+		// Lower than existing's real version, not higher: BundleUtils#getBundles returns matching
+		// bundles ordered by descending version, so this must sort AFTER existing to land away from
+		// bundles[0] - that's the whole point of this test (existing occupies bundles[0] as a
+		// version-mismatched decoy, while this lower-versioned duplicate is the one actually evaluated).
+		String duplicateVersion = "0.0.1";
+		Path duplicateJar = createManifestOnlyBundleJar(existing.getSymbolicName(), duplicateVersion, false);
+		Bundle safeDuplicate = null;
+		Path newJar = null;
+		try {
+			BundleContext context = JavaLanguageServerPlugin.getBundleContext();
+			safeDuplicate = context.installBundle(getBundleLocation(duplicateJar.toString(), true));
+
+			newJar = createManifestOnlyBundleJar(existing.getSymbolicName(), duplicateVersion, false);
+			BundleUtils.loadBundles(Arrays.asList(newJar.toString()));
+
+			assertNotNull(context.getBundle(getBundleLocation(newJar.toString(), true)), "The new bundle should have been installed in place of the safe duplicate");
+			assertEquals(Bundle.UNINSTALLED, safeDuplicate.getState(), "The safe duplicate (not required by " + IConstants.PLUGIN_ID + ") should have been uninstalled to make room for the new bundle");
+			assertTrue(existing.getState() != Bundle.UNINSTALLED, "The real, required-by-" + IConstants.PLUGIN_ID + " bundle must never be touched");
+		} finally {
+			if (safeDuplicate != null && safeDuplicate.getState() != Bundle.UNINSTALLED) {
+				safeDuplicate.uninstall();
+			}
+			Files.deleteIfExists(duplicateJar);
+			if (newJar != null) {
+				Bundle installed = JavaLanguageServerPlugin.getBundleContext().getBundle(getBundleLocation(newJar.toString(), true));
+				if (installed != null) {
+					installed.uninstall();
+				}
+				Files.deleteIfExists(newJar);
+			}
+		}
+	}
+
+	private Path createManifestOnlyBundleJar(String symbolicName, String version, boolean singleton) throws Exception {
+		Manifest manifest = new Manifest();
+		Attributes attrs = manifest.getMainAttributes();
+		attrs.put(Attributes.Name.MANIFEST_VERSION, "1.0");
+		attrs.putValue("Bundle-ManifestVersion", "2");
+		attrs.putValue("Bundle-SymbolicName", singleton ? symbolicName + ";singleton:=true" : symbolicName);
+		attrs.putValue("Bundle-Version", version);
+		Path tempJar = Files.createTempFile("duplicate-bundle-", ".jar");
+		try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tempJar), manifest)) {
+			// manifest-only jar
+		}
+		return tempJar;
 	}
 
 	private String getBundle() {

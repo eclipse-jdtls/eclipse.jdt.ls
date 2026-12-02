@@ -138,16 +138,30 @@ public final class BundleUtils {
 						}
 
 						// Uninstall the singleton bundle if the location or version is not equal
-						uninstallBundle(bundlesToStart, toRefresh, bundles[0]);
+						if (selfExcludedFromDependencyClosure(bundles[0])) {
+							uninstallBundle(bundlesToStart, toRefresh, bundles[0]);
+						} else {
+							if (bundles[0].getVersion().equals(currentBundleVersion)) {
+								JavaLanguageServerPlugin.logInfo("Skipping " + location + " because " + bundles[0].getSymbolicName() + " " + bundles[0].getVersion() + " is already installed and required by " + IConstants.PLUGIN_ID + ".");
+							} else {
+								String message = "Cannot refresh bundle " + bundles[0].getSymbolicName() + " because its dependency closure includes the " + IConstants.PLUGIN_ID + " bundle.";
+								JavaLanguageServerPlugin.logError(message);
+								status.add(new Status(IStatus.ERROR, context.getBundle().getSymbolicName(), message));
+							}
+							continue;
+						}
 					} else {
 						boolean shouldSkip = false;
 						for (Bundle bundle : bundles) {
 							if (bundle.getVersion().equals(currentBundleVersion)) {
 								if (bundle.getLocation().equals(location)) {
 									shouldSkip = true;
-								} else {
-									// Uninstall non-singleton bundle if it's the same version but different location
+								} else if (selfExcludedFromDependencyClosure(bundle)) {
 									uninstallBundle(bundlesToStart, toRefresh, bundle);
+								} else {
+									// Skip non-singleton bundle if the same version is already installed and cannot be uninstalled
+									JavaLanguageServerPlugin.logInfo("Skipping " + location + " because " + bundle.getSymbolicName() + " " + bundle.getVersion() + " is already installed and required by " + IConstants.PLUGIN_ID + ".");
+									shouldSkip = true;
 								}
 								break;
 							}
@@ -205,22 +219,22 @@ public final class BundleUtils {
 	 * @param bundle
 	 *            Bundle needs to be uninstalled
 	 *
+	 * @return <code>true</code> if the bundle was uninstalled, <code>false</code>
+	 *         if uninstallation was skipped because its dependency closure includes
+	 *         JDT LS.
 	 * @throws BundleException
 	 */
 	private static void uninstallBundle(Set<Bundle> bundlesToStart, Set<Bundle> toRefresh, Bundle bundle) throws BundleException {
-		if (selfExcludedFromDependencyClosure(bundle)) {
-			bundle.uninstall();
-			JavaLanguageServerPlugin.logInfo("Uninstalled " + bundle.getLocation());
-			toRefresh.add(bundle);
-			bundlesToStart.remove(bundle);
-		}
+		bundle.uninstall();
+		JavaLanguageServerPlugin.logInfo("Uninstalled " + bundle.getLocation());
+		toRefresh.add(bundle);
+		bundlesToStart.remove(bundle);
 	}
 
-	private static boolean selfExcludedFromDependencyClosure(Bundle bundle) throws BundleException {
+	private static boolean selfExcludedFromDependencyClosure(Bundle bundle) {
 		Collection<Bundle> bundles = getFrameworkWiring().getDependencyClosure(Collections.singletonList(bundle));
 		for (Bundle b : bundles) {
 			if (IConstants.PLUGIN_ID.equals(b.getSymbolicName())) {
-				JavaLanguageServerPlugin.logError("Cannot refresh bundle " + b.getSymbolicName() + " because its dependency closure includes the " + IConstants.PLUGIN_ID + " bundle.");
 				return false;
 			}
 		}
