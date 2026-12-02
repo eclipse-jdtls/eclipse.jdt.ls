@@ -33,6 +33,7 @@ import org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants;
 import org.eclipse.jdt.internal.ui.preferences.formatter.ProfileVersionerCore;
 import org.eclipse.jdt.ls.core.internal.IConstants;
 import org.eclipse.jdt.ls.core.internal.JavaLanguageServerPlugin;
+import org.eclipse.jdt.ls.core.internal.handlers.FormatterHandler;
 import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
@@ -145,35 +146,50 @@ public class FormatterManager {
 	 */
 	private static final LinkedHashMap<String, String> PROMOTED_SETTINGS = new LinkedHashMap<>();
 	static {
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT, "Specify the length of the page. Beyond this length, the formatter will try to split the code. Defaults to 120.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_LINE_LENGTH, "Specify the line length for comments. Defaults to 80.");
-		// Real JDT default is true, but jdt.ls's own getJavaLSDefaultFormatterSettings() overrides it
-		// to false - stating jdt.ls's actual effective default here, not JDT core's raw one, since
-		// that's what the generated file's live value will actually show for this option.
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_JOIN_WRAPPED_LINES, "Specify whether the formatter can join wrapped lines or not. Defaults to false.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_USE_ON_OFF_TAGS, "Use the disabling and enabling tags defined respectively by the disabling_tag and the enabling_tag options. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_DISABLING_TAG, "Define the tag to put in a comment to disable the formatting. Defaults to @formatter:off.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ENABLING_TAG, "Define the tag to put in a comment to enable the formatting. Defaults to @formatter:on.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_PARAMETER_DESCRIPTION, "Control whether description of Javadoc parameters are indented. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_ROOT_TAGS, "Control whether Javadoc root tags are indented. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_DESCREIPTIONS_GROUPED, "Control whether descriptions and names in Javadoc root tags should be aligned and grouped by tag type. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_NAMES_DESCRIPTIONS, "Control whether names and descriptions in Javadoc root tags should be aligned. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_CLEAR_BLANK_LINES_IN_JAVADOC_COMMENT, "Control whether blank lines are cleared inside Javadoc comments. Defaults to false.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BLANK_LINES_BETWEEN_IMPORT_GROUPS, "Control blank lines between import groups. Defaults to 1.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_LINE_COMMENT, "Control whether single line comments are formatted. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_BLOCK_COMMENT, "Control whether multiple line comments are formatted. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_JAVADOC_COMMENT, "Control whether Javadoc comments are formatted. Defaults to true.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_PARENTHESES_POSITIONS_IN_METHOD_INVOCATION, "Position parentheses in method invocations. Defaults to common_lines.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_LOOP_BODY_BLOCK_ON_ONE_LINE, "Control whether a loop body block should be kept on one line. Defaults to one_line_never.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_ANONYMOUS_TYPE_DECLARATION_ON_ONE_LINE, "Control whether an anonymous type declaration should be kept on one line. Defaults to one_line_never.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_TYPE_DECLARATION_ON_ONE_LINE, "Control whether a type declaration should be kept on one line. Defaults to one_line_never.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_METHOD_BODY_ON_ONE_LINE, "Control whether a method body should be kept on one line. Defaults to one_line_never.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_CLOSING_ANGLE_BRACKET_IN_TYPE_ARGUMENTS, "Insert a space after the closing angle bracket in type arguments. Defaults to not inserting a space.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_OPENING_BRACE_IN_ARRAY_INITIALIZER, "Insert a space after the opening brace in an array initializer. Defaults to not inserting a space.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_BEFORE_CLOSING_BRACE_IN_ARRAY_INITIALIZER, "Insert a space before the closing brace in an array initializer. Defaults to not inserting a space.");
-		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BRACE_POSITION_FOR_BLOCK, "Specify the position of a block's opening brace. Defaults to end_of_line.");
+		// Looked up once from the real defaults - including jdt.ls's own overrides, e.g.
+		// FORMATTER_JOIN_WRAPPED_LINES, where JDT core's raw default is true but jdt.ls's effective
+		// default is false - rather than hand-copied, so a description can never drift out of sync
+		// with the actual default it's describing.
+		Map<String, String> defaults = FormatterHandler.getCombinedDefaultFormatterSettings();
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT, withDefault("Specify the length of the page. Beyond this length, the formatter will try to split the code.", DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_LINE_LENGTH, withDefault("Specify the line length for comments.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_LINE_LENGTH, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_JOIN_WRAPPED_LINES, withDefault("Specify whether the formatter can join wrapped lines or not.", DefaultCodeFormatterConstants.FORMATTER_JOIN_WRAPPED_LINES, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_USE_ON_OFF_TAGS, withDefault("Use the disabling and enabling tags defined respectively by the disabling_tag and the enabling_tag options.", DefaultCodeFormatterConstants.FORMATTER_USE_ON_OFF_TAGS, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_DISABLING_TAG, withDefault("Define the tag to put in a comment to disable the formatting.", DefaultCodeFormatterConstants.FORMATTER_DISABLING_TAG, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ENABLING_TAG, withDefault("Define the tag to put in a comment to enable the formatting.", DefaultCodeFormatterConstants.FORMATTER_ENABLING_TAG, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_PARAMETER_DESCRIPTION, withDefault("Control whether description of Javadoc parameters are indented.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_PARAMETER_DESCRIPTION, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_ROOT_TAGS, withDefault("Control whether Javadoc root tags are indented.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_INDENT_ROOT_TAGS, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_DESCREIPTIONS_GROUPED, withDefault("Control whether descriptions and names in Javadoc root tags should be aligned and grouped by tag type.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_DESCREIPTIONS_GROUPED, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_NAMES_DESCRIPTIONS, withDefault("Control whether names and descriptions in Javadoc root tags should be aligned.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_ALIGN_TAGS_NAMES_DESCRIPTIONS, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_CLEAR_BLANK_LINES_IN_JAVADOC_COMMENT, withDefault("Control whether blank lines are cleared inside Javadoc comments.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_CLEAR_BLANK_LINES_IN_JAVADOC_COMMENT, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BLANK_LINES_BETWEEN_IMPORT_GROUPS, withDefault("Control blank lines between import groups.", DefaultCodeFormatterConstants.FORMATTER_BLANK_LINES_BETWEEN_IMPORT_GROUPS, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_LINE_COMMENT, withDefault("Control whether single line comments are formatted.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_LINE_COMMENT, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_BLOCK_COMMENT, withDefault("Control whether multiple line comments are formatted.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_BLOCK_COMMENT, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_JAVADOC_COMMENT, withDefault("Control whether Javadoc comments are formatted.", DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_JAVADOC_COMMENT, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_PARENTHESES_POSITIONS_IN_METHOD_INVOCATION, withDefault("Position parentheses in method invocations.", DefaultCodeFormatterConstants.FORMATTER_PARENTHESES_POSITIONS_IN_METHOD_INVOCATION, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_LOOP_BODY_BLOCK_ON_ONE_LINE, withDefault("Control whether a loop body block should be kept on one line.", DefaultCodeFormatterConstants.FORMATTER_KEEP_LOOP_BODY_BLOCK_ON_ONE_LINE, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_ANONYMOUS_TYPE_DECLARATION_ON_ONE_LINE, withDefault("Control whether an anonymous type declaration should be kept on one line.", DefaultCodeFormatterConstants.FORMATTER_KEEP_ANONYMOUS_TYPE_DECLARATION_ON_ONE_LINE, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_TYPE_DECLARATION_ON_ONE_LINE, withDefault("Control whether a type declaration should be kept on one line.", DefaultCodeFormatterConstants.FORMATTER_KEEP_TYPE_DECLARATION_ON_ONE_LINE, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_KEEP_METHOD_BODY_ON_ONE_LINE, withDefault("Control whether a method body should be kept on one line.", DefaultCodeFormatterConstants.FORMATTER_KEEP_METHOD_BODY_ON_ONE_LINE, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_CLOSING_ANGLE_BRACKET_IN_TYPE_ARGUMENTS, withDefault("Insert a space after the closing angle bracket in type arguments.", DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_CLOSING_ANGLE_BRACKET_IN_TYPE_ARGUMENTS, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_OPENING_BRACE_IN_ARRAY_INITIALIZER, withDefault("Insert a space after the opening brace in an array initializer.", DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_AFTER_OPENING_BRACE_IN_ARRAY_INITIALIZER, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_BEFORE_CLOSING_BRACE_IN_ARRAY_INITIALIZER, withDefault("Insert a space before the closing brace in an array initializer.", DefaultCodeFormatterConstants.FORMATTER_INSERT_SPACE_BEFORE_CLOSING_BRACE_IN_ARRAY_INITIALIZER, defaults));
+		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_BRACE_POSITION_FOR_BLOCK, withDefault("Specify the position of a block's opening brace.", DefaultCodeFormatterConstants.FORMATTER_BRACE_POSITION_FOR_BLOCK, defaults));
+		// Deliberately not run through withDefault(): the real default for these is an opaque packed
+		// alignment bitmask integer, not meaningful to quote in a one-line description.
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ALIGNMENT_FOR_ENUM_CONSTANTS, "Specify the wrapping/alignment style for enum constants.");
 		PROMOTED_SETTINGS.put(DefaultCodeFormatterConstants.FORMATTER_ALIGNMENT_FOR_PARAMETERS_IN_METHOD_DECLARATION, "Specify the wrapping/alignment style for parameters in a method declaration.");
+	}
+
+	/**
+	 * Appends the real current default value of {@code id} (looked up from {@code defaults}) to
+	 * {@code baseDescription}, e.g. {@code "Defaults to '120'."} - quoted the same way the value
+	 * would appear in the generated {@code <setting value="...">} itself, since some default values
+	 * (e.g. {@code do not insert}) aren't natural English on their own.
+	 */
+	private static String withDefault(String baseDescription, String id, Map<String, String> defaults) {
+		String value = defaults.get(id);
+		return value == null ? baseDescription : baseDescription + " Defaults to '" + value + "'.";
 	}
 
 	public FormatterManager() {
