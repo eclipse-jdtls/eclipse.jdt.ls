@@ -73,7 +73,7 @@ public class SemanticTokensVisitor extends ASTVisitor {
 		"abstract", "class", "enum", "extends", "final", "implements", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
 		"interface", "native", "permits", "private", "protected", "public", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
 		"record", "sealed", "static", "strictfp", "synchronized", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
-		"transient", "void", "volatile" //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		"transient", "volatile", "@interface" //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 	);
 
 	private CompilationUnit cu;
