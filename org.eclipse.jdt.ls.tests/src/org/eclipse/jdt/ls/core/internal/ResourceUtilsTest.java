@@ -23,6 +23,7 @@ import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.lsp4j.RelativePattern;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 public class ResourceUtilsTest {
@@ -77,5 +78,19 @@ public class ResourceUtilsTest {
 		} else {
 			assertEquals(expected, result);
 		}
+	}
+
+	@Test
+	public void testUncUriPreservesAuthority() {
+		Assumptions.assumeTrue(Platform.OS_WIN32.equals(Platform.getOS()));
+		IPath path = ResourceUtils.canonicalFilePathFromURI("file://server/share/project?windowId=_blank");
+		assertNotNull(path);
+		assertTrue(path.isUNC());
+		assertEquals("//server/share/project", path.toPortableString());
+
+		IPath fourSlashPath = ResourceUtils.canonicalFilePathFromURI("file:////server/share/project");
+		assertNotNull(fourSlashPath);
+		assertTrue(fourSlashPath.isUNC());
+		assertEquals("//server/share/project", fourSlashPath.toPortableString());
 	}
 }
