@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
@@ -129,7 +130,7 @@ public class JshDocumentManager {
 			if (previous != null) {
 				previous.discardWorkingCopyQuietly();
 			}
-		} catch (JavaModelException e) {
+		} catch (CoreException e) {
 			JavaLanguageServerPlugin.logException("Failed to open .jsh document " + uri, e);
 		}
 	}
@@ -190,7 +191,7 @@ public class JshDocumentManager {
 		return null;
 	}
 
-	private static IJavaProject resolveProject(String uri) {
+	private static IJavaProject resolveProject(String uri) throws CoreException {
 		IPath filePath = ResourceUtils.canonicalFilePathFromURI(uri);
 		IProject bestMatch = null;
 		if (filePath != null) {
@@ -205,7 +206,22 @@ public class JshDocumentManager {
 				}
 			}
 		}
-		return JavaCore.create(bestMatch != null ? bestMatch : ProjectsManager.getDefaultProject());
+		if (bestMatch != null) {
+			return JavaCore.create(bestMatch);
+		}
+		// Unlike a real project (already created by whatever imported it), the shared default
+		// project is only ever a lazily-created fallback for files outside any real project - see
+		// JDTUtils.getFakeCompilationUnit, which creates it the same way for a standalone .java
+		// file. Nothing else creates it on the .jsh didOpen path, since that path intentionally
+		// bypasses BaseDocumentLifeCycleHandler#didOpen's normal unmanaged-file handling (see
+		// JDTUtils#useJshHandling's javadoc) - without this, getPackageFragmentRoots() below throws
+		// "jdt.ls-java-project does not exist" for every .jsh file opened outside a real project.
+		IProject defaultProject = ProjectsManager.getDefaultProject();
+		if (!defaultProject.exists()) {
+			ProjectsManager.createJavaProject(defaultProject, new NullProgressMonitor());
+			ProjectsManager.cleanupResources(defaultProject);
+		}
+		return JavaCore.create(defaultProject);
 	}
 
 	private static IPackageFragment findScratchpadPackage(IJavaProject project) throws JavaModelException {

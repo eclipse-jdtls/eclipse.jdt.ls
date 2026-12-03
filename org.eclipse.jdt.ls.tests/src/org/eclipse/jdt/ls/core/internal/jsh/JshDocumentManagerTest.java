@@ -130,6 +130,35 @@ public class JshDocumentManagerTest extends AbstractInvisibleProjectBasedTest {
 		}
 	}
 
+	/**
+	 * Regression test: a .jsh file opened outside any real (imported) project used to throw
+	 * "Java Model Exception ... jdt.ls-java-project does not exist" from
+	 * {@code findScratchpadPackage}'s {@code getPackageFragmentRoots()} call, because
+	 * {@code resolveProject} fell back to {@code ProjectsManager.getDefaultProject()} - a project
+	 * handle, not a created project - and nothing on the .jsh didOpen path creates it first (unlike
+	 * the normal unmanaged-.java-file path, which creates it via
+	 * {@code JDTUtils.getFakeCompilationUnit}). Deliberately does not import any project and does
+	 * not call {@code newDefaultProject()}/{@code linkFilesToDefaultProject()} itself, so the
+	 * default project genuinely does not exist yet when {@code didOpen} runs.
+	 */
+	@Test
+	public void testOpenJshFileOutsideAnyProjectCreatesTheDefaultProject() throws Exception {
+		assertFalse(org.eclipse.jdt.ls.core.internal.managers.ProjectsManager.getDefaultProject().exists(),
+				"Precondition: the default project must not exist yet for this test to actually exercise the bug");
+
+		String uri = new org.eclipse.core.runtime.Path(System.getProperty("java.io.tmpdir")).append("OneOff.jsh").toFile().toURI().toString();
+
+		JshDocumentManager manager = new JshDocumentManager();
+		manager.didOpen(uri, "int x = 1;");
+		try {
+			JshDocument document = manager.get(uri);
+			assertNotNull(document, "Expected the .jsh document to open successfully against the (now-created) default project");
+			assertTrue(document.getWorkingCopy().exists());
+		} finally {
+			manager.didClose(uri);
+		}
+	}
+
 	@Test
 	public void testCloseWithoutOpenIsANoOp() {
 		JshDocumentManager manager = new JshDocumentManager();
