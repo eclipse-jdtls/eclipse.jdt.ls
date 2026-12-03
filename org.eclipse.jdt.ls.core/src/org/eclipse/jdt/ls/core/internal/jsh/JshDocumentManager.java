@@ -380,6 +380,17 @@ public class JshDocumentManager {
 		}
 
 		/**
+		 * @return the per-document-unique synthetic class name backing this script (e.g.
+		 *         {@code __JdtLsJshScratchpad___1}) - exposed so generic, element-label-based UI
+		 *         (e.g. hover) can strip this implementation detail back out before it reaches the
+		 *         user, the same way {@link JshDocumentManager#findUri} lets URI-based machinery
+		 *         transparently resolve back to the original .jsh document.
+		 */
+		public String getClassName() {
+			return className;
+		}
+
+		/**
 		 * @param originalPosition a line/character position in the original .jsh document
 		 * @return the corresponding offset into the synthetic wrapped source, for use with e.g.
 		 *         {@link ICompilationUnit#codeComplete}, or {@code -1} if the position doesn't

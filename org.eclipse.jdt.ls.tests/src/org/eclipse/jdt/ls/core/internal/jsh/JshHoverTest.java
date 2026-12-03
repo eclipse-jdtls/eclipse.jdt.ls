@@ -96,6 +96,51 @@ public class JshHoverTest extends AbstractProjectsManagerBasedTest {
 		}
 	}
 
+	/**
+	 * Regression test: a local variable's hover signature used to be qualified with the synthetic
+	 * wrapper class's name (e.g. {@code int iii - __JdtLsJshScratchpad___1.doSomething()}), an
+	 * implementation detail the user never wrote and shouldn't see - unlike a real file, where that
+	 * qualifier is a meaningful type name.
+	 */
+	@Test
+	public void testHoverSignatureDoesNotLeakTheSyntheticWrapperClassName() throws Exception {
+		importProjects("maven/salut");
+		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		String uri = project.getLocationURI().toString() + "/HoverNoLeak.jsh";
+
+		String line0 = "void doSomething() {";
+		String line1 = "    int iii = 3;";
+		String line2 = "}";
+		String content = line0 + "\n" + line1 + "\n" + line2 + "\n";
+		JshDocumentManager.getInstance().didOpen(uri, content);
+		try {
+			int column = line1.indexOf("iii") + 1;
+
+			TextDocumentPositionParams params = new TextDocumentPositionParams();
+			params.setTextDocument(new TextDocumentIdentifier(uri));
+			params.setPosition(new Position(1, column));
+
+			HoverHandler handler = new HoverHandler(preferenceManager);
+			Hover hover = handler.hover(params, new NullProgressMonitor());
+			assertNotNull(hover);
+
+			String className = JshDocumentManager.getInstance().get(uri).getClassName();
+			boolean leaksClassName = hover.getContents().getLeft().stream().anyMatch(either -> {
+				String text = either.isLeft() ? either.getLeft() : asPlainText(either.getRight());
+				return text != null && text.contains(className);
+			});
+			assertFalse(leaksClassName, "Expected hover not to mention the synthetic wrapper class " + className + ", got: " + hover.getContents());
+
+			boolean mentionsMethod = hover.getContents().getLeft().stream().anyMatch(either -> {
+				String text = either.isLeft() ? either.getLeft() : asPlainText(either.getRight());
+				return text != null && text.contains("doSomething");
+			});
+			assertTrue(mentionsMethod, "Expected hover to still mention the enclosing method doSomething, got: " + hover.getContents());
+		} finally {
+			JshDocumentManager.getInstance().didClose(uri);
+		}
+	}
+
 	@Test
 	public void testHoverOutsideContentReturnsEmpty() throws Exception {
 		importProjects("maven/salut");
