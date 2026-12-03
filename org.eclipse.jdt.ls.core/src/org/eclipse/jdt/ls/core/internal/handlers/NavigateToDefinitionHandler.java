@@ -47,6 +47,7 @@ import org.eclipse.jdt.core.manipulation.SharedASTProviderCore;
 import org.eclipse.jdt.internal.corext.dom.TokenScanner;
 import org.eclipse.jdt.ls.core.internal.JDTUtils;
 import org.eclipse.jdt.ls.core.internal.JavaLanguageServerPlugin;
+import org.eclipse.jdt.ls.core.internal.ResourceUtils;
 import org.eclipse.jdt.ls.core.internal.SearchUtils;
 import org.eclipse.jdt.ls.core.internal.jsh.JshDocumentManager;
 import org.eclipse.jdt.ls.core.internal.managers.ProjectsManager;
@@ -95,6 +96,15 @@ public class NavigateToDefinitionHandler {
 	 * .jsh document's coordinates, since {@link JDTUtils#toLocation(ICompilationUnit, int, int)}
 	 * already resolves the synthetic unit's URI back to the original .jsh URI (via
 	 * {@link JDTUtils#toURI(ICompilationUnit)}) but leaves the range in synthetic coordinates.
+	 * <p>
+	 * The same-unit check below must compare both URIs in the same client representation:
+	 * {@code toLocation} runs its URI through {@link ResourceUtils#toClientUri(String)}, which on
+	 * Windows rewrites a UNC URI's {@code file////} prefix to {@code file://} - but {@code uri}
+	 * here (and the key {@link JshDocumentManager} tracked this document under) is whatever raw
+	 * form the client's {@code didOpen} used, unnormalized. Comparing the raw {@code uri} directly
+	 * against the normalized {@code location.getUri()} would never match for such a URI, silently
+	 * returning synthetic (wrong) coordinates for a same-script definition instead of translating
+	 * them back. {@code toClientUri} is a no-op for every other URI, so this is safe generally.
 	 */
 	private List<? extends Location> definitionJsh(String uri, Position originalPosition, IProgressMonitor monitor) {
 		JshDocumentManager.JshDocument document = JshDocumentManager.getInstance().get(uri);
@@ -112,7 +122,7 @@ public class NavigateToDefinitionHandler {
 			if (location == null || monitor.isCanceled()) {
 				return Collections.emptyList();
 			}
-			if (uri.equals(location.getUri())) {
+			if (ResourceUtils.toClientUri(uri).equals(location.getUri())) {
 				Range originalRange = document.toOriginalRange(location.getRange());
 				if (originalRange == null) {
 					return Collections.emptyList();

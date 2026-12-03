@@ -96,6 +96,43 @@ public class JshDefinitionTest extends AbstractProjectsManagerBasedTest {
 		}
 	}
 
+	/**
+	 * Regression test: a field whose initializer depends on an excluded {@code var} is split (see
+	 * {@link JshSnippetWrapper}'s class javadoc) into a bare declaration plus a separate assignment
+	 * left in original position. The declaration's name segment ends immediately before synthesized
+	 * scaffolding (the bare declaration's {@code ";\n"} terminator) with no segment of its own
+	 * covering that boundary, so a definition landing back on it used to fail to translate its range
+	 * end back to original coordinates and return no result.
+	 */
+	@Test
+	public void testDefinitionOnSplitFieldTranslatesRange() throws Exception {
+		importProjects("maven/salut");
+		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		String uri = project.getLocationURI().toString() + "/DefinitionSplitField.jsh";
+
+		String line0 = "var n = 2;";
+		String line1 = "int m = n;";
+		String line2 = "System.out.println(m);";
+		String content = line0 + "\n" + line1 + "\n" + line2;
+		JshDocumentManager.getInstance().didOpen(uri, content);
+		try {
+			int column = line2.indexOf("m)") + 1;
+
+			TextDocumentPositionParams params = new TextDocumentPositionParams();
+			params.setTextDocument(new TextDocumentIdentifier(uri));
+			params.setPosition(new Position(2, column));
+
+			NavigateToDefinitionHandler handler = new NavigateToDefinitionHandler(preferenceManager);
+			List<? extends Location> locations = handler.definition(params, new NullProgressMonitor());
+			assertEquals(1, locations.size(), "Expected exactly one definition result, got: " + locations);
+			Location location = locations.get(0);
+			assertEquals(uri, location.getUri(), "Expected definition to resolve back to the original .jsh URI");
+			assertEquals(1, location.getRange().getStart().getLine(), "Expected the split field's declaration to translate back to original line 1, got: " + location.getRange());
+		} finally {
+			JshDocumentManager.getInstance().didClose(uri);
+		}
+	}
+
 	@Test
 	public void testDefinitionOutsideContentReturnsEmpty() throws Exception {
 		importProjects("maven/salut");
