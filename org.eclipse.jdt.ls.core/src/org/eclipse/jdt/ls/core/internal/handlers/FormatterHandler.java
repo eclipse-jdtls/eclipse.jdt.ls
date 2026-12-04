@@ -96,6 +96,19 @@ public class FormatterHandler {
 		if (uri == null) {
 			return Collections.emptyList();
 		}
+		if (JDTUtils.isJshDocument(uriString)) {
+			// JDTUtils.resolveCompilationUnit resolves .jsh URIs to JshDocumentManager's synthetic
+			// wrapped-source working copy with no caller awareness required (see JshDocumentManager's
+			// class javadoc), which is longer than the original .jsh document by the generated
+			// import/class header. Formatting that synthetic buffer and returning the resulting
+			// TextEdits' offsets as-is - as this method would do below without this guard - corrupts
+			// the original .jsh document, since the client applies them against the original buffer's
+			// (shorter, differently-shaped) coordinates, not the synthetic one's. No-op instead of
+			// corrupting until formatting is given a real offset-translation layer like completion/
+			// hover/diagnostics/definition have (JshDocumentManager.JshDocument#toSyntheticOffset/
+			// #toOriginalRange).
+			return Collections.emptyList();
+		}
 		NonStandardJavaFormatting nonStandardJavaFormatting = preferenceManager.getClientPreferences().getNonStandardJavaFormatting();
 		if (nonStandardJavaFormatting != null && nonStandardJavaFormatting.isValid() && nonStandardJavaFormatting.getSchemes().contains(uri.getScheme())) {
 			Object[] params = { uriString };
@@ -398,6 +411,12 @@ public class FormatterHandler {
 
 	private List<? extends org.eclipse.lsp4j.TextEdit> format(String uri, FormattingOptions options, Position position, String triggerChar, IProgressMonitor monitor) {
 		if (!preferenceManager.getPreferences().isJavaFormatOnTypeEnabled()) {
+			return Collections.emptyList();
+		}
+		if (JDTUtils.isJshDocument(uri)) {
+			// See the matching guard in the Range-based format() overload for why: formatting the
+			// synthetic wrapped source and returning its offsets as-is would corrupt the original
+			// .jsh document.
 			return Collections.emptyList();
 		}
 

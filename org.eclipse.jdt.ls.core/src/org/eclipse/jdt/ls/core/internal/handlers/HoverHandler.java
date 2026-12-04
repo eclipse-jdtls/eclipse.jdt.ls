@@ -12,6 +12,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.ls.core.internal.handlers;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -88,6 +89,7 @@ public class HoverHandler {
 				try {
 					int[] line = JsonRpcHelpers.toLine(unit.getBuffer(), syntheticOffset);
 					content = computeHover(unit, line[0], line[1], monitor);
+					content = stripScratchpadClassQualifier(content, document.getClassName());
 				} catch (JavaModelException e) {
 					JavaLanguageServerPlugin.logException("Failed to translate .jsh hover position", e);
 				}
@@ -99,6 +101,37 @@ public class HoverHandler {
 		Hover $ = new Hover();
 		$.setContents(content);
 		return $;
+	}
+
+	/**
+	 * {@link HoverInfoProvider#computeSignature} qualifies a hovered element's label with its
+	 * declaring type (e.g. {@code int iii - __JdtLsJshScratchpad___1.doSomething()}), which for a
+	 * normal file is a real, meaningful type name but for a .jsh script is only ever the synthetic
+	 * wrapper class - an implementation detail the user never wrote and shouldn't see. Strips the
+	 * {@code <syntheticClassName>.} qualifier (both the prefix form class/method/field labels use
+	 * and the " - " postfix form local variable labels use) from just the signature entry - the
+	 * only one {@link HoverInfoProvider#computeHover} ever builds via {@code Either.forRight} - so
+	 * the unrelated "Source: *link*" entry (a known gap in its own right, see this method's
+	 * javadoc) is never touched.
+	 */
+	private List<Either<String, MarkedString>> stripScratchpadClassQualifier(List<Either<String, MarkedString>> content, String className) {
+		if (content == null || className == null) {
+			return content;
+		}
+		String qualifier = className + ".";
+		List<Either<String, MarkedString>> cleaned = new ArrayList<>(content.size());
+		for (Either<String, MarkedString> entry : content) {
+			if (entry.isRight()) {
+				MarkedString signature = entry.getRight();
+				String value = signature.getValue();
+				if (value != null && value.contains(qualifier)) {
+					cleaned.add(Either.forRight(new MarkedString(signature.getLanguage(), value.replace(qualifier, ""))));
+					continue;
+				}
+			}
+			cleaned.add(entry);
+		}
+		return cleaned;
 	}
 
 	private List<Either<String, MarkedString>> computeHover(ITypeRoot unit, int line, int column, IProgressMonitor monitor) {

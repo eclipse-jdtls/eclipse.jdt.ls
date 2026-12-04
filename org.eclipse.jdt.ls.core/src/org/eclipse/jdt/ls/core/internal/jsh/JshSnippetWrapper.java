@@ -338,6 +338,31 @@ public final class JshSnippetWrapper {
 			}
 			return -1;
 		}
+
+		/**
+		 * Like {@link #toOriginalOffset(int)}, but for translating a range's exclusive end offset
+		 * specifically: a JDT element's end offset is itself exclusive, so it can legitimately land
+		 * exactly on a non-last segment's exclusive {@link Segment#syntheticEnd()} - e.g. a split
+		 * field's declaration-name segment (see the class javadoc), which is immediately followed by
+		 * synthesized scaffolding ({@code ";\n"}) with no segment of its own. {@link #toOriginalOffset}
+		 * only special-cases this boundary for the document's very last segment, so it returns
+		 * {@code -1} there instead. This method additionally accepts that boundary for any segment,
+		 * mapping it to that segment's {@code originalEnd()} - an offset that merely falls somewhere
+		 * else inside generated scaffolding (not exactly at a segment's synthetic end) still resolves
+		 * to {@code -1}, same as {@link #toOriginalOffset(int)}.
+		 */
+		public int toOriginalRangeEndOffset(int syntheticOffset) {
+			int originalOffset = toOriginalOffset(syntheticOffset);
+			if (originalOffset >= 0) {
+				return originalOffset;
+			}
+			for (Segment segment : segments) {
+				if (segment.syntheticEnd() == syntheticOffset) {
+					return segment.originalEnd();
+				}
+			}
+			return -1;
+		}
 	}
 
 }

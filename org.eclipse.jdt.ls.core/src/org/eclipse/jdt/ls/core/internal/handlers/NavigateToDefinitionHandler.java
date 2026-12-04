@@ -47,10 +47,14 @@ import org.eclipse.jdt.core.manipulation.SharedASTProviderCore;
 import org.eclipse.jdt.internal.corext.dom.TokenScanner;
 import org.eclipse.jdt.ls.core.internal.JDTUtils;
 import org.eclipse.jdt.ls.core.internal.JavaLanguageServerPlugin;
+import org.eclipse.jdt.ls.core.internal.ResourceUtils;
 import org.eclipse.jdt.ls.core.internal.SearchUtils;
+import org.eclipse.jdt.ls.core.internal.jsh.JshDocumentManager;
 import org.eclipse.jdt.ls.core.internal.managers.ProjectsManager;
 import org.eclipse.jdt.ls.core.internal.preferences.PreferenceManager;
 import org.eclipse.lsp4j.Location;
+import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextDocumentPositionParams;
 
 public class NavigateToDefinitionHandler {
@@ -65,10 +69,14 @@ public class NavigateToDefinitionHandler {
 		if (monitor.isCanceled()) {
 			return Collections.emptyList();
 		}
+		String uri = position.getTextDocument().getUri();
+		if (JDTUtils.isJshDocument(uri)) {
+			return definitionJsh(uri, position.getPosition(), monitor);
+		}
 		ITypeRoot unit = null;
 		try {
 			boolean returnCompilationUnit = preferenceManager == null ? false : preferenceManager.isClientSupportsClassFileContent() && (preferenceManager.getPreferences().isIncludeDecompiledSources());
-			unit = JDTUtils.resolveTypeRoot(position.getTextDocument().getUri(), returnCompilationUnit, monitor);
+			unit = JDTUtils.resolveTypeRoot(uri, returnCompilationUnit, monitor);
 			Location location = null;
 			if (unit != null && !monitor.isCanceled()) {
 				location = computeDefinitionNavigation(unit, position.getPosition().getLine(), position.getPosition().getCharacter(), monitor);
@@ -76,6 +84,55 @@ public class NavigateToDefinitionHandler {
 			return location == null || monitor.isCanceled() ? Collections.emptyList() : Arrays.asList(location);
 		} finally {
 			JDTUtils.discardClassFileWorkingCopy(unit);
+		}
+	}
+
+	/**
+	 * Definition for .jsh files: the client's position is in the original .jsh document's
+	 * coordinates, which must be translated to a line/column in the synthetic wrapped source
+	 * before computing the target element - mirroring {@link HoverHandler#hoverJsh}. If the
+	 * resolved definition lands back inside the same synthetic unit (e.g. a local variable
+	 * declared earlier in the same script), its range is also translated back to the original
+	 * .jsh document's coordinates, since {@link JDTUtils#toLocation(ICompilationUnit, int, int)}
+	 * already resolves the synthetic unit's URI back to the original .jsh URI (via
+	 * {@link JDTUtils#toURI(ICompilationUnit)}) but leaves the range in synthetic coordinates.
+	 * <p>
+	 * The same-unit check below must compare both URIs in the same client representation:
+	 * {@code toLocation} runs its URI through {@link ResourceUtils#toClientUri(String)}, which on
+	 * Windows rewrites a UNC URI's {@code file////} prefix to {@code file://} - but {@code uri}
+	 * here (and the key {@link JshDocumentManager} tracked this document under) is whatever raw
+	 * form the client's {@code didOpen} used, unnormalized. Comparing the raw {@code uri} directly
+	 * against the normalized {@code location.getUri()} would never match for such a URI, silently
+	 * returning synthetic (wrong) coordinates for a same-script definition instead of translating
+	 * them back. {@code toClientUri} is a no-op for every other URI, so this is safe generally.
+	 */
+	private List<? extends Location> definitionJsh(String uri, Position originalPosition, IProgressMonitor monitor) {
+		JshDocumentManager.JshDocument document = JshDocumentManager.getInstance().get(uri);
+		if (document == null || monitor.isCanceled()) {
+			return Collections.emptyList();
+		}
+		ICompilationUnit unit = document.getWorkingCopy();
+		int syntheticOffset = document.toSyntheticOffset(originalPosition);
+		if (syntheticOffset < 0) {
+			return Collections.emptyList();
+		}
+		try {
+			int[] line = JsonRpcHelpers.toLine(unit.getBuffer(), syntheticOffset);
+			Location location = computeDefinitionNavigation(unit, line[0], line[1], monitor);
+			if (location == null || monitor.isCanceled()) {
+				return Collections.emptyList();
+			}
+			if (ResourceUtils.toClientUri(uri).equals(location.getUri())) {
+				Range originalRange = document.toOriginalRange(location.getRange());
+				if (originalRange == null) {
+					return Collections.emptyList();
+				}
+				location.setRange(originalRange);
+			}
+			return Arrays.asList(location);
+		} catch (JavaModelException e) {
+			JavaLanguageServerPlugin.logException("Failed to translate .jsh definition position", e);
+			return Collections.emptyList();
 		}
 	}
 
@@ -170,7 +227,13 @@ public class NavigateToDefinitionHandler {
 		ICompilationUnit compilationUnit = (ICompilationUnit) element.getAncestor(IJavaElement.COMPILATION_UNIT);
 		IClassFile cf = (IClassFile) element.getAncestor(IJavaElement.CLASS_FILE);
 		if (compilationUnit != null || (cf != null && cf.getSourceRange() != null)) {
-			if (compilationUnit != null && compilationUnit.getResource() != null && !compilationUnit.getResource().exists()) {
+			// A .jsh synthetic working copy is deliberately backed by a never-existing-on-disk
+			// IFile handle (see JDTUtils#toURI(ICompilationUnit)), which would otherwise look
+			// identical to a decompiled/attached-source compilation unit below and send every
+			// definition landing back inside the same script down the class-file-resolution path,
+			// where it fails (there's no .class file for it) and silently returns null.
+			boolean isJshSynthetic = compilationUnit != null && JshDocumentManager.getInstance().findUri(compilationUnit) != null;
+			if (compilationUnit != null && !isJshSynthetic && compilationUnit.getResource() != null && !compilationUnit.getResource().exists()) {
 				IClassFile classFile = JDTUtils.getClassFile(compilationUnit);
 				if (classFile != null) {
 					String uriString = JDTUtils.toUri(classFile);

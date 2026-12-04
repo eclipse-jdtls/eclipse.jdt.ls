@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
@@ -102,11 +103,21 @@ public class JshDocumentManager {
 	private final ConcurrentHashMap<String, JshDocument> documents = new ConcurrentHashMap<>();
 
 	/**
+	 * The last content a {@link #didOpen} call for a given URI was asked to open, kept around only
+	 * for as long as that open hasn't yet produced a {@link JshDocument} - see
+	 * {@link #didChange(String, List)}'s fallback for why.
+	 */
+	private final ConcurrentHashMap<String, String> pendingOpenContent = new ConcurrentHashMap<>();
+
+	/**
 	 * Opens (or re-opens) the .jsh document at the given URI, creating its backing synthetic
 	 * working copy against the nearest enclosing real project's classpath (falling back to the
 	 * shared default project if the file isn't under any real project).
 	 */
 	public void didOpen(String uri, String content) {
+		// Recorded unconditionally, before project resolution can throw, so a failed open's content
+		// isn't simply lost - see didChange's fallback below for why that matters.
+		pendingOpenContent.put(uri, content == null ? "" : content);
 		try {
 			IJavaProject project = resolveProject(uri);
 			IPackageFragment pkg = findScratchpadPackage(project);
@@ -129,7 +140,8 @@ public class JshDocumentManager {
 			if (previous != null) {
 				previous.discardWorkingCopyQuietly();
 			}
-		} catch (JavaModelException e) {
+			pendingOpenContent.remove(uri);
+		} catch (CoreException e) {
 			JavaLanguageServerPlugin.logException("Failed to open .jsh document " + uri, e);
 		}
 	}
@@ -143,9 +155,15 @@ public class JshDocumentManager {
 	public void didChange(String uri, List<TextDocumentContentChangeEvent> changes) {
 		JshDocument document = documents.get(uri);
 		if (document == null) {
-			// Shouldn't normally happen (didOpen should always precede didChange), but don't crash
-			// on an out-of-order/duplicate notification - start from nothing and apply the changes.
-			didOpen(uri, "");
+			// Shouldn't normally happen in the simple out-of-order/duplicate-notification case this
+			// was originally written for - but it also covers a didOpen that failed (e.g. a transient
+			// CoreException resolving the project): since that didOpen never stored a JshDocument, the
+			// content it was given would otherwise be silently lost here, leaving this retry's base
+			// empty instead of whatever the client's buffer actually held before this change - and
+			// since changes can be incremental (range-based), applying them to the wrong base produces
+			// wrong content, not just a missing one. pendingOpenContent is exactly that content, kept
+			// around by didOpen for precisely as long as it hasn't yet produced a document.
+			didOpen(uri, pendingOpenContent.getOrDefault(uri, ""));
 			document = documents.get(uri);
 			if (document == null) {
 				return;
@@ -155,6 +173,7 @@ public class JshDocumentManager {
 	}
 
 	public void didClose(String uri) {
+		pendingOpenContent.remove(uri);
 		JshDocument document = documents.remove(uri);
 		if (document != null) {
 			document.dispose();
@@ -190,7 +209,7 @@ public class JshDocumentManager {
 		return null;
 	}
 
-	private static IJavaProject resolveProject(String uri) {
+	private static IJavaProject resolveProject(String uri) throws CoreException {
 		IPath filePath = ResourceUtils.canonicalFilePathFromURI(uri);
 		IProject bestMatch = null;
 		if (filePath != null) {
@@ -205,7 +224,32 @@ public class JshDocumentManager {
 				}
 			}
 		}
-		return JavaCore.create(bestMatch != null ? bestMatch : ProjectsManager.getDefaultProject());
+		if (bestMatch != null) {
+			return JavaCore.create(bestMatch);
+		}
+		// Unlike a real project (already created by whatever imported it), the shared default
+		// project is only ever a lazily-created fallback for files outside any real project - see
+		// JDTUtils.getFakeCompilationUnit, which creates it the same way for a standalone .java
+		// file. Nothing else creates it on the .jsh didOpen path, since that path intentionally
+		// bypasses BaseDocumentLifeCycleHandler#didOpen's normal unmanaged-file handling (see
+		// JDTUtils#useJshHandling's javadoc) - without this, getPackageFragmentRoots() below throws
+		// "jdt.ls-java-project does not exist" for every .jsh file opened outside a real project.
+		IProject defaultProject = ProjectsManager.getDefaultProject();
+		if (!defaultProject.exists() || !ProjectUtils.isJavaProject(defaultProject)) {
+			// ProjectsManager.createJavaProject calls project.create()/project.open() before the
+			// steps that actually make it a Java project (setting the nature, creating the src/bin
+			// folders, setRawClasspath) - so a prior call that failed partway through one of those
+			// later steps (e.g. a transient CoreException from setRawClasspath) leaves the project
+			// resource behind, existing but not a Java project. createJavaProject itself exits early
+			// whenever the project already exists, so it would otherwise keep reusing that same
+			// broken project forever instead of retrying - delete it first so setup runs from scratch.
+			if (defaultProject.exists()) {
+				defaultProject.delete(true, true, new NullProgressMonitor());
+			}
+			ProjectsManager.createJavaProject(defaultProject, new NullProgressMonitor());
+			ProjectsManager.cleanupResources(defaultProject);
+		}
+		return JavaCore.create(defaultProject);
 	}
 
 	private static IPackageFragment findScratchpadPackage(IJavaProject project) throws JavaModelException {
@@ -364,6 +408,17 @@ public class JshDocumentManager {
 		}
 
 		/**
+		 * @return the per-document-unique synthetic class name backing this script (e.g.
+		 *         {@code __JdtLsJshScratchpad___1}) - exposed so generic, element-label-based UI
+		 *         (e.g. hover) can strip this implementation detail back out before it reaches the
+		 *         user, the same way {@link JshDocumentManager#findUri} lets URI-based machinery
+		 *         transparently resolve back to the original .jsh document.
+		 */
+		public String getClassName() {
+			return className;
+		}
+
+		/**
 		 * @param originalPosition a line/character position in the original .jsh document
 		 * @return the corresponding offset into the synthetic wrapped source, for use with e.g.
 		 *         {@link ICompilationUnit#codeComplete}, or {@code -1} if the position doesn't
@@ -425,11 +480,32 @@ public class JshDocumentManager {
 		 */
 		public Range toOriginalRange(Range syntheticRange) {
 			Position start = toOriginalPosition(syntheticRange.getStart());
-			Position end = toOriginalPosition(syntheticRange.getEnd());
+			Position end = toOriginalRangeEndPosition(syntheticRange.getEnd());
 			if (start == null || end == null) {
 				return null;
 			}
 			return new Range(start, end);
+		}
+
+		/**
+		 * Like {@link #toOriginalPosition(Position)}, but for a range's end position specifically -
+		 * see {@link JshWrapResult#toOriginalRangeEndOffset(int)} for why this needs to be more lenient
+		 * than a single, standalone position (e.g. a hover or completion position) would be.
+		 */
+		private Position toOriginalRangeEndPosition(Position syntheticPosition) {
+			try {
+				int syntheticOffset = JsonRpcHelpers.toOffset(workingCopy.getBuffer(), syntheticPosition.getLine(), syntheticPosition.getCharacter());
+				int originalOffset = wrapResult.toOriginalRangeEndOffset(syntheticOffset);
+				if (originalOffset < 0) {
+					return null;
+				}
+				int line = rawDocument.getLineOfOffset(originalOffset);
+				int character = originalOffset - rawDocument.getLineOffset(line);
+				return new Position(line, character);
+			} catch (JavaModelException | BadLocationException e) {
+				JavaLanguageServerPlugin.logException("Failed to translate .jsh range-end position", e);
+				return null;
+			}
 		}
 
 	}
