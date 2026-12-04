@@ -1,10 +1,10 @@
 # Change Log
 
-# [1.64.0 (December 3, 2026)](https://github.com/eclipse-jdtls/eclipse.jdt.ls/milestone/156?closed=1)
+# [1.64.0 (December 7, 2026)](https://github.com/eclipse-jdtls/eclipse.jdt.ls/milestone/156?closed=1)
 
  * enhancement - Add experimental on-demand project import strategy for Maven and Gradle (only fully import subprojects whose files you've opened). See [#3908](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3908).
  * enhancement - For on-demand project import, go-to-definition should trigger project import. See [#3919](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3919).
- * enhancement - Classpath-aware content assist for .jsh (JShell script) files. See [#3973](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3973). [#3978](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3978), [#3985](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3985).
+ * enhancement - Classpath-aware content assist for .jsh (JShell script) files. See [#3973](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3973). [#3978](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3978), [#3985](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3985), [#4007](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/4007).
  * enhancement - Add per-workspace folder setting to configure the project name of imported Maven projects. See [#3948](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3948), [#3963](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3963).
  * enhancement - Fix project name collisions when importing Maven projects with duplicate artifact IDs by adding the group id to the project name by default. See [#3987](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3987).
  * enhancement - Implement quick fix to configure problem severity (ignore) at the project level. See [#3969](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3969).
@@ -37,6 +37,7 @@
  * bug fix - Treat empty `java.format.settings.url`/`java.settings.url` as unset. See [#3967](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3967).
  * bug fix - Fix UNC URI handling and canonical path matching on Windows. See [#4006](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/4006).
  * bug fix - Skip installing contributed bundle when existing same-version bundle cannot be uninstalled. See [#4004](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/4004).
+ * bug fix - Avoid overwriting the "Organize Imports" settings configured from the Eclipse UI when loading as a bundle in Eclipse. See [#3998](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3998).
  * build - GitHub Actions CI should fail when compilation fails. See [#3928](https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/3928).
  * build - Copy `config_linux` into `config_unix` for BSD scripts expecting the distribution to be generated there. See [#3594](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3594).
  * build - Bump com.google.guava:guava from 32.0.0-jre to 33.7.1-jre in /org.eclipse.jdt.ls.tests/projects/maven/typemismatch. See [#3991](https://github.com/eclipse-jdtls/eclipse.jdt.ls/pull/3991).
