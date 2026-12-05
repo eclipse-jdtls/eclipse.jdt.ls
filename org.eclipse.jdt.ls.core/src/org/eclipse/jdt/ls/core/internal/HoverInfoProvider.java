@@ -39,6 +39,12 @@ import org.eclipse.jdt.core.ITypeParameter;
 import org.eclipse.jdt.core.ITypeRoot;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.SourceRange;
+import org.eclipse.jdt.core.dom.ASTParser;
+import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.ITypeBinding;
+import org.eclipse.jdt.core.dom.Name;
+import org.eclipse.jdt.core.dom.NodeFinder;
+import org.eclipse.jdt.core.manipulation.SharedASTProviderCore;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.IJavaSearchScope;
 import org.eclipse.jdt.core.search.SearchEngine;
@@ -49,10 +55,12 @@ import org.eclipse.jdt.core.search.SearchRequestor;
 import org.eclipse.jdt.internal.core.BinaryMember;
 import org.eclipse.jdt.internal.core.JrtPackageFragmentRoot;
 import org.eclipse.jdt.internal.core.manipulation.JavaElementLabelsCore;
+import org.eclipse.jdt.internal.corext.dom.IASTSharedValues;
 import org.eclipse.jdt.launching.IVMInstall;
 import org.eclipse.jdt.launching.IVMInstall2;
 import org.eclipse.jdt.launching.JavaRuntime;
 import org.eclipse.jdt.ls.core.internal.handlers.CompletionResolveHandler;
+import org.eclipse.jdt.ls.core.internal.handlers.JsonRpcHelpers;
 import org.eclipse.jdt.ls.core.internal.javadoc.JavadocContentAccess2;
 import org.eclipse.jdt.ls.core.internal.managers.IBuildSupport;
 import org.eclipse.jdt.ls.core.internal.preferences.PreferenceManager;
@@ -128,7 +136,7 @@ public class HoverInfoProvider {
 			if (monitor.isCanceled()) {
 				return cancelled(res);
 			}
-			if (JDTEnvironmentUtils.isSyntaxServer() || isResolved(curr, monitor)) {
+			if (JDTEnvironmentUtils.isSyntaxServer() || isResolved(curr, line, column, monitor)) {
 				IBuffer buffer = curr.getOpenable().getBuffer();
 				if (buffer == null && curr instanceof BinaryMember binaryMember) {
 					IClassFile classFile = binaryMember.getClassFile();
@@ -174,7 +182,7 @@ public class HoverInfoProvider {
 		return res;
 	}
 
-	private boolean isResolved(IJavaElement element, IProgressMonitor monitor) throws CoreException {
+	private boolean isResolved(IJavaElement element, int line, int column, IProgressMonitor monitor) throws CoreException {
 		if (!(unit instanceof ICompilationUnit)) {
 			return true;
 		}
@@ -185,6 +193,11 @@ public class HoverInfoProvider {
 			return true;
 		}
 		if (unit.getResource() != null && !unit.getResource().exists()) {
+			return true;
+		}
+		// The search below waits until the indexer is idle, which can take minutes while
+		// projects are imported. Answer from the binding at the hover position when it can.
+		if (isResolvedAt(element, line, column, monitor)) {
 			return true;
 		}
 		SearchPattern pattern = SearchPattern.createPattern(element, IJavaSearchConstants.ALL_OCCURRENCES);
@@ -219,6 +232,53 @@ public class HoverInfoProvider {
 			// ignore
 		}
 		return res[0];
+	}
+
+	/**
+	 * Returns <code>true</code> if the identifier at the given position has a type
+	 * binding that resolves to the given element, <code>false</code> if it has not
+	 * or if this cannot be told.
+	 */
+	private boolean isResolvedAt(IJavaElement element, int line, int column, IProgressMonitor monitor) {
+		try {
+			IBuffer buffer = unit.getBuffer();
+			int offset = buffer == null ? -1 : JsonRpcHelpers.toOffset(buffer, line, column);
+			if (offset < 0) {
+				return false;
+			}
+			// the identifier that contains or ends at the offset, as for codeSelect
+			int start = offset;
+			while (start > 0 && Character.isJavaIdentifierPart(buffer.getChar(start - 1))) {
+				start--;
+			}
+			int end = offset;
+			while (end < buffer.getLength() && Character.isJavaIdentifierPart(buffer.getChar(end))) {
+				end++;
+			}
+			if (start == end) {
+				return false;
+			}
+			// Use the shared AST only for the active unit. For another unit, JDTUtils.getAst would
+			// build a full AST that is not cached: resolve only the member at the offset instead.
+			// Do not dispose the shared AST, other requests use it.
+			CompilationUnit ast = SharedASTProviderCore.getAST(unit, SharedASTProviderCore.WAIT_ACTIVE_ONLY, monitor);
+			if (ast == null || ast.getLength() != buffer.getLength()) {
+				ASTParser parser = ASTParser.newParser(IASTSharedValues.SHARED_AST_LEVEL);
+				parser.setSource((ICompilationUnit) unit);
+				parser.setFocalPosition(offset);
+				parser.setResolveBindings(true);
+				parser.setBindingsRecovery(true);
+				parser.setStatementsRecovery(true);
+				ast = (CompilationUnit) parser.createAST(monitor);
+			}
+			// a recovered binding is fabricated for a name the compiler could not resolve
+			if (NodeFinder.perform(ast, start, end - start) instanceof Name name && name.resolveBinding() instanceof ITypeBinding binding && !binding.isRecovered()) {
+				return element.equals(binding.getTypeDeclaration().getJavaElement());
+			}
+		} catch (JavaModelException | RuntimeException e) {
+			// cannot tell: use the search
+		}
+		return false;
 	}
 
 	public static MarkedString computeSignature(IJavaElement element)  {
