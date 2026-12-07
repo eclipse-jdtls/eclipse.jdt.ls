@@ -113,8 +113,9 @@ public class PrepareRenameHandler {
 
 	/**
 	 * Tells whether the node names an element that cannot be renamed: a binary
-	 * element, an element for which rename is unavailable, or an element that
-	 * has no model element.
+	 * element, an element for which rename is unavailable, a package when the
+	 * client doesn't support resource operations, or an element that has no
+	 * model element.
 	 */
 	private boolean isBinaryOrUnavailable(ASTNode node) {
 		if (node instanceof Name name) {
@@ -125,6 +126,12 @@ public class PrepareRenameHandler {
 			IJavaElement element = resolvedBinding != null ? resolvedBinding.getJavaElement() : null;
 			try {
 				if (element == null || !RefactoringAvailabilityTesterCore.isRenameElementAvailable(element)) {
+					return true;
+				}
+				// Renaming a package moves its folder; without resource-operation
+				// support the client can't apply that move, which would leave the
+				// updated references pointing at a package that was never renamed.
+				if (element.getElementType() == IJavaElement.PACKAGE_FRAGMENT && !preferenceManager.getClientPreferences().isResourceOperationSupported()) {
 					return true;
 				}
 			} catch (CoreException e) {

@@ -350,6 +350,24 @@ public class PrepareRenameHandlerTest extends AbstractProjectsManagerBasedTest {
 	}
 
 	@Test
+	void testRenamePackageWithoutResourceOperationSupport() {
+		// clientPreferences.isResourceOperationSupported() is false by default (see setup())
+		assertThrows(ResponseErrorException.class, () -> {
+			IPackageFragment pack1 = sourceFolder.createPackageFragment("test1", false, null);
+
+			String[] codes = {
+					"package test1|*;\n",
+					"public class A {}\n"
+			};
+			StringBuilder builder = new StringBuilder();
+			Position pos = mergeCode(builder, codes);
+			ICompilationUnit cu = pack1.createCompilationUnit("A.java", builder.toString(), false, null);
+
+			prepareRename(cu, pos, "test2");
+		});
+	}
+
+	@Test
 	void testRenameClassFile() {
 		assertThrows(ResponseErrorException.class, () -> {
 			testRenameClassFile("Ex|*ception");
