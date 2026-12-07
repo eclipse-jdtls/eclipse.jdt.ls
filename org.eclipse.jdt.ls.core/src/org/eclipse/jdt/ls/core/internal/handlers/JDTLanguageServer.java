@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -44,6 +46,7 @@ import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.WorkingCopyOwner;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.manipulation.StubUtility;
+import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
 import org.eclipse.jdt.launching.JavaRuntime;
 import org.eclipse.jdt.ls.core.internal.BaseJDTLanguageServer;
 import org.eclipse.jdt.ls.core.internal.BuildWorkspaceStatus;
@@ -497,6 +500,7 @@ public class JDTLanguageServer extends BaseJDTLanguageServer implements Language
 	@Override
 	public CompletableFuture<Object> shutdown() {
 		logInfo(">> shutdown");
+		indexWaitExecutor.shutdown();
 		return computeAsync((monitor) -> {
 			shutdownJob.setSystem(true);
 			shutdownJob.schedule();
@@ -514,6 +518,7 @@ public class JDTLanguageServer extends BaseJDTLanguageServer implements Language
 	@Override
 	public void exit() {
 		logInfo(">> exit");
+		indexWaitExecutor.shutdown();
 		LanguageServerApplication application = JavaLanguageServerPlugin.getLanguageServer();
 		if (application != null && application.getParentProcessId() != ProcessHandle.current().pid()) {
 			Executors.newSingleThreadScheduledExecutor().schedule(() -> {
@@ -649,6 +654,15 @@ public class JDTLanguageServer extends BaseJDTLanguageServer implements Language
 		"java.project.getAll"
 	);
 
+	/**
+	 * Waits for the index before the requests that need it, see {@link #computeAsyncAfterIndex}.
+	 */
+	private final ExecutorService indexWaitExecutor = Executors.newSingleThreadExecutor(runnable -> {
+		Thread thread = new Thread(runnable, "Wait for index before command");
+		thread.setDaemon(true);
+		return thread;
+	});
+
 	@Override
 	public CompletableFuture<Object> executeCommand(ExecuteCommandParams params) {
 		debugTrace(">> workspace/executeCommand " + (params == null ? null : params.getCommand()));
@@ -661,15 +675,51 @@ public class JDTLanguageServer extends BaseJDTLanguageServer implements Language
 			// see https://github.com/redhat-developer/vscode-java/issues/3926
 			// Skip waitForIndex for commands that don't need the search index,
 			// so they can return results during long-running project imports.
-			if (!INDEX_INDEPENDENT_COMMANDS.contains(params.getCommand())) {
-				if (JavaModelManager.getIndexManager() != null) {
-					JavaModelManager.getIndexManager().waitForIndex(true, null);
-				}
+			IndexManager indexManager = JavaModelManager.getIndexManager();
+			if (!INDEX_INDEPENDENT_COMMANDS.contains(params.getCommand()) && indexManager != null && indexManager.awaitingJobsCount() > 0) {
+				return computeAsyncAfterIndex(indexManager, (monitor) -> {
+					return commandHandler.executeCommand(params, monitor);
+				});
 			}
 			return computeAsyncWithClientProgress((monitor) -> {
 				return commandHandler.executeCommand(params, monitor);
 			});
 		}
+	}
+
+	/**
+	 * Runs the code asynchronously once the index is ready.
+	 * <p>
+	 * The wait happens on {@link #indexWaitExecutor}, one request at a time and in the order received.
+	 * So, while indexing, waiting requests do not block the thread that reads the client messages
+	 * and do not pile up in the common pool.
+	 */
+	private <R> CompletableFuture<R> computeAsyncAfterIndex(IndexManager indexManager, Function<IProgressMonitor, R> code) {
+		CompletableFuture<R> result = new CompletableFuture<>();
+		CompletableFuture.runAsync(() -> indexManager.waitForIndex(true, null), indexWaitExecutor).whenComplete((v, waitError) -> {
+			if (result.isDone()) {
+				// cancelled while waiting for the index
+				return;
+			}
+			if (waitError != null) {
+				result.completeExceptionally(waitError instanceof CompletionException ? waitError.getCause() : waitError);
+				return;
+			}
+			CompletableFuture<R> computation = computeAsyncWithClientProgress(code);
+			computation.whenComplete((value, error) -> {
+				if (error != null) {
+					result.completeExceptionally(error instanceof CompletionException ? error.getCause() : error);
+				} else {
+					result.complete(value);
+				}
+			});
+			result.whenComplete((value, error) -> {
+				if (result.isCancelled()) {
+					computation.cancel(true);
+				}
+			});
+		});
+		return result;
 	}
 
 	/* (non-Javadoc)
