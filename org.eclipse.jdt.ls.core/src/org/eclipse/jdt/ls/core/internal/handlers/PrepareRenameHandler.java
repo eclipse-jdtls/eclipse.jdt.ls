@@ -95,8 +95,7 @@ public class PrepareRenameHandler {
 									InnovationContext context = new InnovationContext(unit, loc.getOffset(), loc.getLength());
 									context.setASTRoot(ast);
 									ASTNode node = context.getCoveredNode();
-									// Rename package is not fully supported yet.
-									if (!isBinaryOrPackage(node)) {
+									if (!isBinaryOrUnavailable(node)) {
 										return JDTUtils.toRange(unit, loc.getOffset(), loc.getLength());
 									}
 								}
@@ -113,10 +112,11 @@ public class PrepareRenameHandler {
 	}
 
 	/**
-	 * Tells whether the node names an element that cannot be renamed: a package,
-	 * a binary element, or an element that has no model element.
+	 * Tells whether the node names an element that cannot be renamed: a binary
+	 * element, an element for which rename is unavailable, or an element that
+	 * has no model element.
 	 */
-	private boolean isBinaryOrPackage(ASTNode node) {
+	private boolean isBinaryOrUnavailable(ASTNode node) {
 		if (node instanceof Name name) {
 			IBinding resolvedBinding = name.resolveBinding();
 			if (isRecordComponentAlias(resolvedBinding)) {
@@ -124,7 +124,7 @@ public class PrepareRenameHandler {
 			}
 			IJavaElement element = resolvedBinding != null ? resolvedBinding.getJavaElement() : null;
 			try {
-				if (element == null || element.getElementType() == IJavaElement.PACKAGE_FRAGMENT || !RefactoringAvailabilityTesterCore.isRenameElementAvailable(element)) {
+				if (element == null || !RefactoringAvailabilityTesterCore.isRenameElementAvailable(element)) {
 					return true;
 				}
 			} catch (CoreException e) {
