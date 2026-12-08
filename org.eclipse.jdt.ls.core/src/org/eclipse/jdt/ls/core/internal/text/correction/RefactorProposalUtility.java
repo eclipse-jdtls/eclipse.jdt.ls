@@ -346,17 +346,16 @@ public class RefactorProposalUtility {
 				return null;
 			}
 			// A private method's references are only ever searched within its own compilation
-			// unit (see RefactoringScopeFactory), so computing the change here to pick the right
-			// label costs nothing beyond what building the proposal's edit already requires, and
-			// the computed change is reused below instead of being built a second time.
-			Change precomputedInlineMethodChange = null;
+			// unit (see RefactoringScopeFactory), so computing the change here just to pick the
+			// right label costs nothing beyond what building the proposal's edit already requires.
+			// This probe result is used only for the label: it must never be reused as the actual
+			// edit below, since the edit can be resolved arbitrarily later (codeAction/resolve),
+			// by which point the source - and thus the real call-site count - may have changed.
 			if (refactoring instanceof InlineMethodRefactoring inlineMethod && selectedMethod != null && JdtFlags.isPrivate(selectedMethod)) {
-				precomputedInlineMethodChange = computeChange(inlineMethod);
-				if (hasNoCallSites(precomputedInlineMethodChange)) {
+				if (hasNoCallSites(computeChange(inlineMethod))) {
 					label = ActionMessages.DeleteUnusedMethodRefactoringAction_label;
 				}
 			}
-			final Change cachedInlineMethodChange = precomputedInlineMethodChange;
 			ChangeCorrectionProposalCore proposal;
 			if (refactoring instanceof InlineTempRefactoring inlineVariable) {
 				try {
@@ -371,9 +370,6 @@ public class RefactorProposalUtility {
 				proposal = new ChangeCorrectionProposalCore(label, null /*create.getChange()*/, IProposalRelevance.INLINE_LOCAL) {
 					@Override
 					public Change getChange() throws CoreException {
-						if (cachedInlineMethodChange != null) {
-							return cachedInlineMethodChange;
-						}
 						if (refactoring.checkInitialConditions(new NullProgressMonitor()).isOK()) {
 							if (refactoring instanceof InlineConstantRefactoring inlineConstant) {
 								if (inlineConstant.getReferences(new NullProgressMonitor(), new RefactoringStatus()).length == 0) {

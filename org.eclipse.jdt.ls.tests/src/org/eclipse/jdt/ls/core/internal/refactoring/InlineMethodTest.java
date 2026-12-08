@@ -321,6 +321,36 @@ public class InlineMethodTest extends AbstractSelectionTest {
 	}
 
 	@Test
+	public void testStaleUnusedPrivateMethodProposalIsRecomputedOnResolve() throws Exception {
+		// The "no call sites" probe used to pick the label must never be reused as the resolved
+		// edit itself: if a caller is added between listing and codeAction/resolve, resolving a
+		// stale "Delete Unused Method" action must still reflect the current source, not silently
+		// delete a method that is now called (which would leave a dangling, now-undefined call).
+		when(preferenceManager.getClientPreferences().isInlineRefactoringConfirmationSupported()).thenReturn(false);
+		when(preferenceManager.getClientPreferences().isResolveCodeActionSupported()).thenReturn(true);
+		ICompilationUnit unit = unit("class E { private int /*]*/answer/*[*/() { return 7; } }");
+		String original = unit.getSource();
+
+		var candidate = evaluateCodeActions(unit, getRange(unit, null)).stream()
+				.filter(action -> ActionMessages.DeleteUnusedMethodRefactoringAction_label.equals(getTitle(action)))
+				.findFirst().orElse(null);
+		assertNotNull(candidate);
+		assertTrue(candidate.isRight());
+		CodeAction action = candidate.getRight();
+		assertNull(action.getEdit());
+		assertNotNull(action.getData());
+
+		unit.getBuffer().setContents(original.replace("return 7; } }", "return 7; } int m() { return answer(); } }"));
+		unit.save(null, true);
+
+		CodeAction resolved = new CodeActionResolveHandler().resolve(action, new NullProgressMonitor());
+		assertNotNull(resolved.getEdit());
+		String result = evaluateWorkspaceEdit(resolved.getEdit());
+		assertTrue(result.contains("int m()"), result);
+		assertFalse(result.contains("answer()"), result);
+	}
+
+	@Test
 	public void testUsedPrivateMethodKeepsInlineLabel() throws Exception {
 		ICompilationUnit unit = unit("class E { private int /*]*/answer/*[*/() { return 7; } int m() { return answer(); } }");
 		assertCommand(unit, INLINE_METHOD, RefactorProposalUtility.INLINE_METHOD_COMMAND);
