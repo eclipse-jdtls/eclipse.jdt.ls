@@ -59,6 +59,7 @@ import org.eclipse.jdt.core.dom.VariableDeclaration;
 import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
 import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
 import org.eclipse.jdt.core.manipulation.ChangeCorrectionProposalCore;
+import org.eclipse.jdt.core.refactoring.CompilationUnitChange;
 import org.eclipse.jdt.internal.core.manipulation.dom.ASTResolving;
 import org.eclipse.jdt.internal.corext.codemanipulation.CodeGenerationSettings;
 import org.eclipse.jdt.internal.corext.dom.ASTNodes;
@@ -68,6 +69,7 @@ import org.eclipse.jdt.internal.corext.dom.SelectionAnalyzer;
 import org.eclipse.jdt.internal.corext.fix.LinkedProposalModelCore;
 import org.eclipse.jdt.internal.corext.refactoring.RefactoringAvailabilityTesterCore;
 import org.eclipse.jdt.internal.corext.refactoring.RefactoringCoreMessages;
+import org.eclipse.jdt.internal.corext.refactoring.changes.DynamicValidationRefactoringChange;
 import org.eclipse.jdt.internal.corext.refactoring.code.ExtractConstantRefactoring;
 import org.eclipse.jdt.internal.corext.refactoring.code.ExtractMethodRefactoring;
 import org.eclipse.jdt.internal.corext.refactoring.code.ExtractTempRefactoring;
@@ -299,6 +301,7 @@ public class RefactorProposalUtility {
 		try {
 			String command;
 			String label;
+			IMethod selectedMethod = null;
 			if (binding instanceof IVariableBinding varBinding) {
 				if (varBinding.isParameter()) {
 					return null;
@@ -325,7 +328,8 @@ public class RefactorProposalUtility {
 			} else if (binding instanceof IMethodBinding) {
 				boolean isUnnamedClass = List.of(context.getCompilationUnit().getTypes()).stream().anyMatch(JDTUtils::isUnnamedClass);
 				// Inline Method
-				if (isUnnamedClass || !RefactoringAvailabilityTesterCore.isInlineMethodAvailable((IMethod) binding.getJavaElement())) {
+				selectedMethod = (IMethod) binding.getJavaElement();
+				if (isUnnamedClass || !RefactoringAvailabilityTesterCore.isInlineMethodAvailable(selectedMethod)) {
 					return null;
 				}
 				command = INLINE_METHOD_COMMAND;
@@ -341,6 +345,18 @@ public class RefactorProposalUtility {
 			if (refactoring == null) {
 				return null;
 			}
+			// A private method's references are only ever searched within its own compilation
+			// unit (see RefactoringScopeFactory), so computing the change here to pick the right
+			// label costs nothing beyond what building the proposal's edit already requires, and
+			// the computed change is reused below instead of being built a second time.
+			Change precomputedInlineMethodChange = null;
+			if (refactoring instanceof InlineMethodRefactoring inlineMethod && selectedMethod != null && JdtFlags.isPrivate(selectedMethod)) {
+				precomputedInlineMethodChange = computeChange(inlineMethod);
+				if (hasNoCallSites(precomputedInlineMethodChange)) {
+					label = ActionMessages.DeleteUnusedMethodRefactoringAction_label;
+				}
+			}
+			final Change cachedInlineMethodChange = precomputedInlineMethodChange;
 			ChangeCorrectionProposalCore proposal;
 			if (refactoring instanceof InlineTempRefactoring inlineVariable) {
 				try {
@@ -355,6 +371,9 @@ public class RefactorProposalUtility {
 				proposal = new ChangeCorrectionProposalCore(label, null /*create.getChange()*/, IProposalRelevance.INLINE_LOCAL) {
 					@Override
 					public Change getChange() throws CoreException {
+						if (cachedInlineMethodChange != null) {
+							return cachedInlineMethodChange;
+						}
 						if (refactoring.checkInitialConditions(new NullProgressMonitor()).isOK()) {
 							if (refactoring instanceof InlineConstantRefactoring inlineConstant) {
 								if (inlineConstant.getReferences(new NullProgressMonitor(), new RefactoringStatus()).length == 0) {
@@ -390,6 +409,38 @@ public class RefactorProposalUtility {
 			JavaLanguageServerPlugin.logException(e);
 		}
 		return null;
+	}
+
+	private static Change computeChange(Refactoring refactoring) {
+		try {
+			if (!refactoring.checkInitialConditions(new NullProgressMonitor()).isOK()) {
+				return null;
+			}
+			CheckConditionsOperation check = new CheckConditionsOperation(refactoring, CheckConditionsOperation.FINAL_CONDITIONS);
+			CreateChangeOperation create = new CreateChangeOperation(check, RefactoringStatus.FATAL);
+			create.run(new NullProgressMonitor());
+			return create.getChange();
+		} catch (CoreException e) {
+			JavaLanguageServerPlugin.logException(e);
+			return null;
+		}
+	}
+
+	/**
+	 * Tells whether an inline method's computed change amounts to nothing more than removing the
+	 * declaration itself, i.e. no call site was found to inline into.
+	 */
+	private static boolean hasNoCallSites(Change change) {
+		if (!(change instanceof DynamicValidationRefactoringChange dynamicChange)) {
+			return false;
+		}
+		int changeGroups = 0;
+		for (Change child : dynamicChange.getChildren()) {
+			if (child instanceof CompilationUnitChange cuChange) {
+				changeGroups += cuChange.getChangeGroups().length;
+			}
+		}
+		return changeGroups <= 1;
 	}
 
 	public static List<ProposalKindWrapper> getExtractVariableProposals(CodeActionParams params, IInvocationContext context, boolean problemsAtLocation, boolean inferSelectionSupport) throws CoreException {

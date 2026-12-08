@@ -47,6 +47,7 @@ public final class ActionMessages extends NLS {
 	public static String MoveRefactoringAction_label;
 	public static String MoveRefactoringAction_templateLabel;
 	public static String InlineMethodRefactoringAction_label;
+	public static String DeleteUnusedMethodRefactoringAction_label;
 	public static String InlineConstantRefactoringAction_label;
 	public static String ReportAllErrorsForThisFile;
 	public static String ReportAllErrorsForAnyNonProjectFile;
