@@ -351,7 +351,12 @@ public class RefactorProposalUtility {
 			// This probe result is used only for the label: it must never be reused as the actual
 			// edit below, since the edit can be resolved arbitrarily later (codeAction/resolve),
 			// by which point the source - and thus the real call-site count - may have changed.
-			if (refactoring instanceof InlineMethodRefactoring inlineMethod && selectedMethod != null && JdtFlags.isPrivate(selectedMethod)) {
+			// Only probe when the declaration itself is selected (Mode.INLINE_ALL): selecting an
+			// invocation instead (Mode.INLINE_SINGLE) inlines just that one call site and leaves
+			// the declaration in place by design (fDeleteSource defaults to false there), so a
+			// normal, legitimate single-site inline would otherwise be misread as "no call sites".
+			if (refactoring instanceof InlineMethodRefactoring inlineMethod && selectedMethod != null && JdtFlags.isPrivate(selectedMethod)
+					&& inlineMethod.getInitialMode() == InlineMethodRefactoring.Mode.INLINE_ALL) {
 				if (hasNoCallSites(computeChange(inlineMethod))) {
 					label = ActionMessages.DeleteUnusedMethodRefactoringAction_label;
 				}

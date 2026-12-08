@@ -360,6 +360,20 @@ public class InlineMethodTest extends AbstractSelectionTest {
 	}
 
 	@Test
+	public void testUsedPrivateMethodInvocationSelectedKeepsInlineLabel() throws Exception {
+		// Selecting the sole call site (not the declaration) of a used private method inlines just
+		// that call site and leaves the declaration in place by design - it must not be mistaken
+		// for the zero-call-sites/"unused" case just because the declaration isn't being removed.
+		ICompilationUnit unit = unit("class E { private int answer() { return 7; } int caller() { return /*]*/answer/*[*/(); } }");
+		assertCommand(unit, INLINE_METHOD, RefactorProposalUtility.INLINE_METHOD_COMMAND);
+		RefactorWorkspaceEdit result = request(unit, RefactorProposalUtility.INLINE_METHOD_COMMAND);
+		assertNormalEdit(result);
+		String inlined = evaluateWorkspaceEdit(result.edit);
+		assertTrue(inlined.contains("private int answer()"), inlined);
+		assertFalse(inlined.contains("return answer()"), inlined);
+	}
+
+	@Test
 	public void testUnusedPublicMethodKeepsInlineLabel() throws Exception {
 		// Non-private methods are not eagerly searched for call sites when building the proposal
 		// label, since the search can no longer be scoped to a single compilation unit; the label
