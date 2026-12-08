@@ -281,71 +281,89 @@ public class PrepareRenameHandlerTest extends AbstractProjectsManagerBasedTest {
 	}
 
 	@Test
-	void testRenamePackage() {
+	void testRenamePackage() throws JavaModelException, BadLocationException {
 		Mockito.lenient().when(clientPreferences.isResourceOperationSupported()).thenReturn(true);
-		assertThrows(ResponseErrorException.class, () -> {
-			IPackageFragment pack1 = sourceFolder.createPackageFragment("test1", false, null);
-			IPackageFragment pack2 = sourceFolder.createPackageFragment("parent.test2", false, null);
+		IPackageFragment pack1 = sourceFolder.createPackageFragment("test1", false, null);
+		IPackageFragment pack2 = sourceFolder.createPackageFragment("parent.test2", false, null);
 
-			String[] codes1= {
-					"package test1;\n",
-					"import parent.test2.B;\n",
-					"public class A {\n",
-					"   public void foo(){\n",
-					"		B b = new B();\n",
-					"		b.foo();\n",
-					"	}\n",
-					"}\n"
-			};
+		String[] codes1= {
+				"package test1;\n",
+				"import parent.test2.B;\n",
+				"public class A {\n",
+				"   public void foo(){\n",
+				"		B b = new B();\n",
+				"		b.foo();\n",
+				"	}\n",
+				"}\n"
+		};
 
-			String[] codes2 = {
-					"package parent.test2|*;\n",
-					"public class B {\n",
-					"	public B() {}\n",
-					"   public void foo() {}\n",
-					"}\n"
-			};
-			StringBuilder builderA = new StringBuilder();
-			mergeCode(builderA, codes1);
-			pack1.createCompilationUnit("A.java", builderA.toString(), false, null);
+		String[] codes2 = {
+				"package parent.test2|*;\n",
+				"public class B {\n",
+				"	public B() {}\n",
+				"   public void foo() {}\n",
+				"}\n"
+		};
+		StringBuilder builderA = new StringBuilder();
+		mergeCode(builderA, codes1);
+		pack1.createCompilationUnit("A.java", builderA.toString(), false, null);
 
-			StringBuilder builderB = new StringBuilder();
-			Position pos = mergeCode(builderB, codes2);
-			ICompilationUnit cuB = pack2.createCompilationUnit("B.java", builderB.toString(), false, null);
+		StringBuilder builderB = new StringBuilder();
+		Position pos = mergeCode(builderB, codes2);
+		ICompilationUnit cuB = pack2.createCompilationUnit("B.java", builderB.toString(), false, null);
 
-			prepareRename(cuB, pos, "parent.newpackage");
-		});
+		Either<Range, PrepareRenameResult> result = prepareRename(cuB, pos, "parent.newpackage");
+
+		assertNotNull(result.getLeft());
 	}
 
 	@Test
-	void testRenameMiddleOfPackage() {
+	void testRenameMiddleOfPackage() throws JavaModelException, BadLocationException {
 		Mockito.lenient().when(clientPreferences.isResourceOperationSupported()).thenReturn(true);
-		assertThrows(ResponseErrorException.class, () -> {
-			IPackageFragment pack1 = sourceFolder.createPackageFragment("ex.amples", false, null);
+		IPackageFragment pack1 = sourceFolder.createPackageFragment("ex.amples", false, null);
 
-			//@formatter:off
-			String[] content = {
-				"package |*ex.amples;\n",
-				"public class A {}\n"
+		//@formatter:off
+		String[] content = {
+			"package |*ex.amples;\n",
+			"public class A {}\n"
+		};
+		//@formatter:on
+		StringBuilder builder = new StringBuilder();
+		Position pos = mergeCode(builder, content);
+		ICompilationUnit cu = pack1.createCompilationUnit("A.java", builder.toString(), false, null);
+
+		Either<Range, PrepareRenameResult> result = prepareRename(cu, pos, "ex.am.ple");
+		assertNotNull(result.getLeft());
+
+		//@formatter:off
+		String[] content2 = {
+			"package ex.|*amples;\n",
+			"public class A {}\n"
+		};
+		//@formatter:on
+		builder = new StringBuilder();
+		pos = mergeCode(builder, content2);
+		cu = pack1.createCompilationUnit("B.java", builder.toString().replace("class A", "class B"), false, null);
+
+		result = prepareRename(cu, pos, "ex.am.ple");
+		assertNotNull(result.getLeft());
+	}
+
+	@Test
+	void testRenamePackageWithoutResourceOperationSupport() {
+		// clientPreferences.isResourceOperationSupported() is false by default (see setup())
+		assertThrows(ResponseErrorException.class, () -> {
+			IPackageFragment pack1 = sourceFolder.createPackageFragment("test1", false, null);
+
+			String[] codes = {
+					"package test1|*;\n",
+					"public class A {}\n"
 			};
-			//@formatter:on
 			StringBuilder builder = new StringBuilder();
-			Position pos = mergeCode(builder, content);
+			Position pos = mergeCode(builder, codes);
 			ICompilationUnit cu = pack1.createCompilationUnit("A.java", builder.toString(), false, null);
 
-			prepareRename(cu, pos, "ex.am.ple");
-
-			//@formatter:off
-			String[] content2 = {
-				"package ex.|*amples;\n",
-				"public class A {}\n"
-			};
-			//@formatter:on
-			builder = new StringBuilder();
-			pos = mergeCode(builder, content2);
-			cu = pack1.createCompilationUnit("A.java", builder.toString(), false, null);
-
-			prepareRename(cu, pos, "ex.am.ple");
+			prepareRename(cu, pos, "test2");
 		});
 	}
 
