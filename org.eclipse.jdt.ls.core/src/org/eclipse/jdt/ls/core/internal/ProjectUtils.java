@@ -802,7 +802,12 @@ public final class ProjectUtils {
 							currentPath, originalSource.getInclusionPatterns(), exclusionPatterns.toArray(IPath[]::new),
 							specificOutputPath, originalSource.getExtraAttributes()));
 				} else {
-					sourceEntries.add(JavaCore.newSourceEntry(currentPath, exclusionPatterns.toArray(IPath[]::new),
+					// A freshly inferred source path (e.g. from a stray file opened outside any real
+					// project) has no explicit opt-in from the user, so scope it to Java files only:
+					// otherwise every unrelated file already sitting in that folder - however large or
+					// unrelated - becomes a build resource the Java builder copies to the output folder.
+					IPath[] inclusionPatterns = { new org.eclipse.core.runtime.Path("**/*.java") };
+					sourceEntries.add(JavaCore.newSourceEntry(currentPath, inclusionPatterns, exclusionPatterns.toArray(IPath[]::new),
 							specificOutputPath));
 				}
 			}
