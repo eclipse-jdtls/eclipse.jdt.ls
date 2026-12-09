@@ -355,9 +355,13 @@ public class RefactorProposalUtility {
 			// invocation instead (Mode.INLINE_SINGLE) inlines just that one call site and leaves
 			// the declaration in place by design (fDeleteSource defaults to false there), so a
 			// normal, legitimate single-site inline would otherwise be misread as "no call sites".
+			Change change = null;
+			boolean changeComputed = false;
 			if (refactoring instanceof InlineMethodRefactoring inlineMethod && selectedMethod != null && JdtFlags.isPrivate(selectedMethod)
 					&& inlineMethod.getInitialMode() == InlineMethodRefactoring.Mode.INLINE_ALL) {
-				if (hasNoCallSites(computeChange(inlineMethod))) {
+				change = computeChange(inlineMethod);
+				changeComputed = true;
+				if (hasNoCallSites(change)) {
 					label = ActionMessages.DeleteUnusedMethodRefactoringAction_label;
 				}
 			}
@@ -400,7 +404,10 @@ public class RefactorProposalUtility {
 				return CodeActionHandler.wrap(proposal, CodeActionKind.RefactorInline);
 			}
 			// A command must not expose an action that the original edit-based proposal would filter out.
-			if (!ChangeUtil.hasChanges(ChangeUtil.convertToWorkspaceEdit(proposal.getChange()))) {
+			if (!changeComputed) {
+				change = proposal.getChange();
+			}
+			if (!ChangeUtil.hasChanges(ChangeUtil.convertToWorkspaceEdit(change))) {
 				return null;
 			}
 			RefactoringCorrectionCommandProposal commandProposal = new RefactoringCorrectionCommandProposal(label, context.getCompilationUnit(), IProposalRelevance.INLINE_LOCAL,
