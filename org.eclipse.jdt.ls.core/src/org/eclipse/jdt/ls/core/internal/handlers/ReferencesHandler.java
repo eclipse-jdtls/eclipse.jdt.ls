@@ -129,10 +129,15 @@ public final class ReferencesHandler {
 				IType declaringType = field.getDeclaringType();
 				if (declaringType != null) {
 					String fieldName = field.getElementName();
+					boolean hasFluentAccessor = false;
 					for (IMethod method : declaringType.getMethods()) {
 						if (method.getElementName().equals(fieldName) && JDTUtils.isGenerated(method)) {
-							search(method, locations, monitor, false);
+							hasFluentAccessor = true;
+							break;
 						}
+					}
+					if (hasFluentAccessor) {
+						searchFluentAccessor(declaringType, fieldName, locations, monitor);
 						if (monitor.isCanceled()) {
 							return Collections.emptyList();
 						}
@@ -145,6 +150,48 @@ public final class ReferencesHandler {
 			JDTUtils.discardClassFileWorkingCopy(typeRoot);
 		}
 		return locations;
+	}
+
+	private void searchFluentAccessor(IType declaringType, String methodName, List<Location> locations, IProgressMonitor monitor) throws CoreException, JavaModelException {
+		boolean includeClassFiles = preferenceManager.isClientSupportsClassFileContent();
+		boolean includeDecompiledSources = preferenceManager.getPreferences().isIncludeDecompiledSources();
+		String qualifiedName = declaringType.getFullyQualifiedName() + "." + methodName;
+		SearchPattern pattern = SearchPattern.createPattern(qualifiedName, IJavaSearchConstants.METHOD, IJavaSearchConstants.REFERENCES, SearchPattern.R_EXACT_MATCH);
+		if (pattern == null) {
+			return;
+		}
+		SearchEngine engine = new SearchEngine();
+		engine.search(pattern, new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() }, createSearchScope(declaringType), new SearchRequestor() {
+			@Override
+			public void acceptSearchMatch(SearchMatch match) throws CoreException {
+				if (match.getAccuracy() == SearchMatch.A_INACCURATE) {
+					return;
+				}
+				Object o = match.getElement();
+				if (o instanceof IJavaElement element) {
+					ICompilationUnit compilationUnit = (ICompilationUnit) element.getAncestor(IJavaElement.COMPILATION_UNIT);
+					if (compilationUnit != null) {
+						Location location = JDTUtils.toLocation(compilationUnit, match.getOffset(), match.getLength());
+						locations.add(location);
+					} else if (includeClassFiles) {
+						IClassFile cf = (IClassFile) element.getAncestor(IJavaElement.CLASS_FILE);
+						if (cf != null && cf.getSourceRange() != null) {
+							Location location = JDTUtils.toLocation(cf, match.getOffset(), match.getLength());
+							locations.add(location);
+						} else if (includeDecompiledSources && cf != null) {
+							if (element instanceof IMember member) {
+								Location location = SearchUtils.searchOtherSources(member);
+								if (location != null) {
+									locations.add(location);
+								}
+							}
+							List<Location> result = JDTUtils.searchDecompiledSources(element, cf, false, false, monitor);
+							locations.addAll(result);
+						}
+					}
+				}
+			}
+		}, monitor);
 	}
 
 	private String getBuilderName(IField field) {
