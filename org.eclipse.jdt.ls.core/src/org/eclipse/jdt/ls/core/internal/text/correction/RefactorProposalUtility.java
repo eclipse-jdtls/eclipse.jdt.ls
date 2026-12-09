@@ -355,11 +355,14 @@ public class RefactorProposalUtility {
 			// invocation instead (Mode.INLINE_SINGLE) inlines just that one call site and leaves
 			// the declaration in place by design (fDeleteSource defaults to false there), so a
 			// normal, legitimate single-site inline would otherwise be misread as "no call sites".
+			// Probes on a separate instance, never `refactoring` itself: checkFinalConditions() can
+			// irreversibly clear InlineMethodRefactoring's fDeleteSource, so reusing the instance
+			// could silently leave a used method's declaration undeleted in the real edit.
 			Change change = null;
 			boolean changeComputed = false;
 			if (refactoring instanceof InlineMethodRefactoring inlineMethod && selectedMethod != null && JdtFlags.isPrivate(selectedMethod)
 					&& inlineMethod.getInitialMode() == InlineMethodRefactoring.Mode.INLINE_ALL) {
-				change = computeChange(inlineMethod);
+				change = computeChange(InlineMethodRefactoring.create(context.getCompilationUnit(), context.getASTRoot(), context.getSelectionOffset(), context.getSelectionLength()));
 				changeComputed = true;
 				if (hasNoCallSites(change)) {
 					label = ActionMessages.DeleteUnusedMethodRefactoringAction_label;
