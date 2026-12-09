@@ -15,6 +15,7 @@ package org.eclipse.jdt.ls.core.internal.lombok;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 
@@ -71,6 +72,33 @@ public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManag
 		assertEquals(23, locations.get(0).getRange().getEnd().getCharacter());
 		assertNotNull(locations.get(0).getUri());
 		assertTrue(locations.get(0).getUri().endsWith("org/sample/Test.java"));
+	}
+
+	@Test
+	public void testLombokFluentAccessor() throws Exception {
+		when(preferenceManager.getPreferences().isImportMavenEnabled()).thenReturn(true);
+		importProjects("maven/mavenlombok-fluent");
+		IProject fluentProject = WorkspaceHelper.getProject("org.sample-mavenlombok-fluent");
+		Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_BUILD, monitor);
+		Job.getJobManager().join(ResourcesPlugin.FAMILY_MANUAL_BUILD, monitor);
+		Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_REFRESH, monitor);
+		List<IMarker> markers = ResourceUtils.getErrorMarkers(fluentProject);
+		if (!markers.isEmpty()) {
+			// there isn't the lombok agent
+			return;
+		}
+		String uri = ClassFileUtil.getURI(fluentProject, "org.sample.FluentMain");
+		TextDocumentIdentifier identifier = new TextDocumentIdentifier(uri);
+		// Navigate from test.name() on line 6, char 24
+		List<? extends Location> locations = handler.definition(new TextDocumentPositionParams(identifier, new Position(6, 24)), monitor);
+		assertNotNull(locations);
+		assertEquals(1, locations.size());
+		assertEquals(8, locations.get(0).getRange().getStart().getLine());
+		assertEquals(8, locations.get(0).getRange().getEnd().getLine());
+		assertEquals(19, locations.get(0).getRange().getStart().getCharacter());
+		assertEquals(23, locations.get(0).getRange().getEnd().getCharacter());
+		assertNotNull(locations.get(0).getUri());
+		assertTrue(locations.get(0).getUri().endsWith("org/sample/FluentTest.java"));
 	}
 
 }

@@ -906,6 +906,10 @@ public final class JDTUtils {
 										nameRange = field.getNameRange();
 										break;
 									}
+									if (method.getElementName().equals(field.getElementName())) {
+										nameRange = field.getNameRange();
+										break;
+									}
 								}
 							}
 						}

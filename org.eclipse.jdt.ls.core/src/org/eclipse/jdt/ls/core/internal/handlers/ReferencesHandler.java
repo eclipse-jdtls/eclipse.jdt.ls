@@ -126,6 +126,18 @@ public final class ReferencesHandler {
 				if (monitor.isCanceled()) {
 					return Collections.emptyList();
 				}
+				IType declaringType = field.getDeclaringType();
+				if (declaringType != null) {
+					String fieldName = field.getElementName();
+					for (IMethod method : declaringType.getMethods()) {
+						if (method.getElementName().equals(fieldName) && JDTUtils.isGenerated(method)) {
+							search(method, locations, monitor, false);
+						}
+						if (monitor.isCanceled()) {
+							return Collections.emptyList();
+						}
+					}
+				}
 			}
 		} catch (CoreException e) {
 			JavaLanguageServerPlugin.logException("Find references failure ", e);
