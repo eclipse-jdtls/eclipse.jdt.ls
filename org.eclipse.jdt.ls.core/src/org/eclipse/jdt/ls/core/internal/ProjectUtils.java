@@ -728,6 +728,17 @@ public final class ProjectUtils {
 	 * @throws CoreException
 	 */
 	public static IClasspathEntry[] resolveClassPathEntries(IJavaProject javaProject, Map<IPath, IPath> sourceAndOutput, List<IPath> excludingPaths, IPath outputPath) throws CoreException {
+		return resolveClassPathEntries(javaProject, sourceAndOutput, excludingPaths, outputPath, false);
+	}
+
+	/**
+	 * @param restrictNewEntriesToJavaFiles whether freshly added source entries (ones not already
+	 *            on the project's raw classpath) should be scoped to Java files only. Pass
+	 *            {@code true} only when the paths were inferred automatically (e.g. from a stray
+	 *            file opened outside any real project), never for paths a user explicitly
+	 *            configured, who may deliberately want other resources under that folder copied.
+	 */
+	public static IClasspathEntry[] resolveClassPathEntries(IJavaProject javaProject, Map<IPath, IPath> sourceAndOutput, List<IPath> excludingPaths, IPath outputPath, boolean restrictNewEntriesToJavaFiles) throws CoreException {
 		List<IClasspathEntry> newEntries = new LinkedList<>();
 		for (IClasspathEntry entry : javaProject.getRawClasspath()) {
 			if (entry.getEntryKind() != IClasspathEntry.CPE_SOURCE) {
@@ -739,7 +750,7 @@ public final class ProjectUtils {
 			outputPath = javaProject.getOutputLocation();
 		}
 
-		IClasspathEntry[] newSources = resolveSourceClasspathEntries(javaProject, sourceAndOutput, excludingPaths, outputPath);
+		IClasspathEntry[] newSources = resolveSourceClasspathEntries(javaProject, sourceAndOutput, excludingPaths, outputPath, restrictNewEntriesToJavaFiles);
 		newEntries.addAll(Arrays.asList(newSources));
 
 		IClasspathEntry[] rawClasspath = newEntries.toArray(IClasspathEntry[]::new);
@@ -752,6 +763,10 @@ public final class ProjectUtils {
 	}
 
 	public static IClasspathEntry[] resolveSourceClasspathEntries(IJavaProject javaProject, Map<IPath, IPath> sourceAndOutput, List<IPath> excludingPaths, IPath outputPath) throws CoreException {
+		return resolveSourceClasspathEntries(javaProject, sourceAndOutput, excludingPaths, outputPath, false);
+	}
+
+	public static IClasspathEntry[] resolveSourceClasspathEntries(IJavaProject javaProject, Map<IPath, IPath> sourceAndOutput, List<IPath> excludingPaths, IPath outputPath, boolean restrictNewEntriesToJavaFiles) throws CoreException {
 		Map<IPath, IClasspathEntry> originalSources = new HashMap<>();
 		for (IClasspathEntry entry : javaProject.getRawClasspath()) {
 			if (entry.getEntryKind() == IClasspathEntry.CPE_SOURCE) {
@@ -801,13 +816,16 @@ public final class ProjectUtils {
 					sourceEntries.add(JavaCore.newSourceEntry(
 							currentPath, originalSource.getInclusionPatterns(), exclusionPatterns.toArray(IPath[]::new),
 							specificOutputPath, originalSource.getExtraAttributes()));
-				} else {
+				} else if (restrictNewEntriesToJavaFiles) {
 					// A freshly inferred source path (e.g. from a stray file opened outside any real
 					// project) has no explicit opt-in from the user, so scope it to Java files only:
 					// otherwise every unrelated file already sitting in that folder - however large or
 					// unrelated - becomes a build resource the Java builder copies to the output folder.
 					IPath[] inclusionPatterns = { new org.eclipse.core.runtime.Path("**/*.java") };
 					sourceEntries.add(JavaCore.newSourceEntry(currentPath, inclusionPatterns, exclusionPatterns.toArray(IPath[]::new),
+							specificOutputPath));
+				} else {
+					sourceEntries.add(JavaCore.newSourceEntry(currentPath, exclusionPatterns.toArray(IPath[]::new),
 							specificOutputPath));
 				}
 			}

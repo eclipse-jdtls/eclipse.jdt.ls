@@ -322,6 +322,9 @@ public class InvisibleProjectImporterTest extends AbstractInvisibleProjectBasedT
 		for (IClasspathEntry entry : javaProject.getRawClasspath()) {
 			if (entry.getEntryKind() == IClasspathEntry.CPE_SOURCE) {
 				sourcePaths.add(entry.getPath().makeRelativeTo(linkFolder.getFullPath()).toString());
+				// An explicitly user-configured source path must not be silently scoped to Java
+				// files only: the user may deliberately want other resources under it copied.
+				assertEquals(0, entry.getInclusionPatterns().length, "Unexpected inclusion pattern on an explicit source path: " + entry.getPath());
 			}
 		}
 		assertEquals(1, sourcePaths.size());
