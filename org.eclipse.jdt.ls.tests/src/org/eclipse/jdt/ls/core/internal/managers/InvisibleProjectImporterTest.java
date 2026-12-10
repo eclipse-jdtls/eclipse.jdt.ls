@@ -14,6 +14,7 @@ package org.eclipse.jdt.ls.core.internal.managers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -72,6 +73,20 @@ public class InvisibleProjectImporterTest extends AbstractInvisibleProjectBasedT
 		assertTrue(invisibleProject.hasNature(UnmanagedFolderNature.NATURE_ID));
 		IPath sourcePath = invisibleProject.getFolder(new Path(ProjectUtils.WORKSPACE_LINK).append("src")).getFullPath();
 		assertTrue(ProjectUtils.isOnSourcePath(sourcePath, JavaCore.create(invisibleProject)));
+	}
+
+	@Test
+	public void importStrayFileScopesSourceToJavaFiles() throws Exception {
+		IProject invisibleProject = copyAndImportFolder("singlefile/strayfile", "Test.java");
+		assertTrue(invisibleProject.exists());
+		IPath sourcePath = invisibleProject.getFolder(new Path(ProjectUtils.WORKSPACE_LINK)).getFullPath();
+		IJavaProject javaProject = JavaCore.create(invisibleProject);
+		IClasspathEntry sourceEntry = Arrays.stream(javaProject.getRawClasspath())
+				.filter(entry -> entry.getEntryKind() == IClasspathEntry.CPE_SOURCE && entry.getPath().equals(sourcePath))
+				.findFirst().orElse(null);
+		assertNotNull(sourceEntry, "No source entry found for " + sourcePath);
+		assertEquals(1, sourceEntry.getInclusionPatterns().length);
+		assertEquals("**/*.java", sourceEntry.getInclusionPatterns()[0].toString());
 	}
 
 	@Test
@@ -307,6 +322,9 @@ public class InvisibleProjectImporterTest extends AbstractInvisibleProjectBasedT
 		for (IClasspathEntry entry : javaProject.getRawClasspath()) {
 			if (entry.getEntryKind() == IClasspathEntry.CPE_SOURCE) {
 				sourcePaths.add(entry.getPath().makeRelativeTo(linkFolder.getFullPath()).toString());
+				// An explicitly user-configured source path must not be silently scoped to Java
+				// files only: the user may deliberately want other resources under it copied.
+				assertEquals(0, entry.getInclusionPatterns().length, "Unexpected inclusion pattern on an explicit source path: " + entry.getPath());
 			}
 		}
 		assertEquals(1, sourcePaths.size());
