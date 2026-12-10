@@ -34,6 +34,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.apache.commons.io.FileUtils;
@@ -42,6 +44,8 @@ import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jdt.core.ICompilationUnit;
@@ -882,6 +886,101 @@ public class DocumentLifeCycleHandlerTest extends AbstractProjectsManagerBasedTe
 
 		DocumentMonitor documentMonitorAfterClose = lifeCycleHandler.new DocumentMonitor(JDTUtils.toURI(cu));
 		documentMonitorAfterClose.checkChanged(); // Version not changed (null -> null)
+	}
+
+	// toReconcile/toValidate/performValidation are private, and plain reflection access checks
+	// are enforced across the .core/.tests OSGi bundle split even within the same package name,
+	// so setAccessible(true) is needed to reach them from here.
+	@SuppressWarnings("unchecked")
+	private Set<ICompilationUnit> getToReconcile() throws Exception {
+		java.lang.reflect.Field field = BaseDocumentLifeCycleHandler.class.getDeclaredField("toReconcile");
+		field.setAccessible(true);
+		return (Set<ICompilationUnit>) field.get(lifeCycleHandler);
+	}
+
+	@SuppressWarnings("unchecked")
+	private Set<ICompilationUnit> getToValidate() throws Exception {
+		java.lang.reflect.Field field = BaseDocumentLifeCycleHandler.class.getDeclaredField("toValidate");
+		field.setAccessible(true);
+		return (Set<ICompilationUnit>) field.get(lifeCycleHandler);
+	}
+
+	private IStatus performValidation(IProgressMonitor monitor) throws Exception {
+		java.lang.reflect.Method method = BaseDocumentLifeCycleHandler.class.getDeclaredMethod("performValidation", IProgressMonitor.class);
+		method.setAccessible(true);
+		try {
+			return (IStatus) method.invoke(lifeCycleHandler, monitor);
+		} catch (java.lang.reflect.InvocationTargetException e) {
+			throw (Exception) e.getCause();
+		}
+	}
+
+	@Test
+	public void testPerformValidationRequeuesOnImmediateCancellation() throws Exception {
+		IJavaProject javaProject = newEmptyProject();
+		IPackageFragmentRoot sourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src"));
+		IPackageFragment fooPackage = sourceFolder.createPackageFragment("foo", false, null);
+		String content = "package foo;\npublic class Foo {\n}\n";
+		ICompilationUnit cu = fooPackage.createCompilationUnit("Foo.java", content, false, null);
+		openDocument(cu, content, 1);
+
+		Set<ICompilationUnit> toReconcile = getToReconcile();
+		Set<ICompilationUnit> toValidate = getToValidate();
+		toReconcile.clear();
+		toValidate.clear();
+		toReconcile.add(cu);
+
+		IProgressMonitor canceledMonitor = new NullProgressMonitor();
+		canceledMonitor.setCanceled(true);
+
+		IStatus status = performValidation(canceledMonitor);
+
+		assertEquals(IStatus.CANCEL, status.getSeverity());
+		assertTrue(toReconcile.contains(cu), "A canceled validation must not lose its pending unit");
+		assertFalse(toValidate.contains(cu));
+
+		closeDocument(cu);
+	}
+
+	@Test
+	public void testPerformValidationRequeuesOnMidLoopCancellation() throws Exception {
+		IJavaProject javaProject = newEmptyProject();
+		IPackageFragmentRoot sourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src"));
+		IPackageFragment fooPackage = sourceFolder.createPackageFragment("foo", false, null);
+		String content1 = "package foo;\npublic class Foo1 {\n}\n";
+		String content2 = "package foo;\npublic class Foo2 {\n}\n";
+		ICompilationUnit cu1 = fooPackage.createCompilationUnit("Foo1.java", content1, false, null);
+		ICompilationUnit cu2 = fooPackage.createCompilationUnit("Foo2.java", content2, false, null);
+		openDocument(cu1, content1, 1);
+		openDocument(cu2, content2, 1);
+
+		Set<ICompilationUnit> toReconcile = getToReconcile();
+		Set<ICompilationUnit> toValidate = getToValidate();
+		toReconcile.clear();
+		toValidate.clear();
+		toReconcile.add(cu1);
+		toReconcile.add(cu2);
+
+		// False for the pre-loop check and cu1's loop iteration, true from cu2's onward:
+		// lets cu1 finish reconciling before the cancellation hits on cu2.
+		AtomicInteger calls = new AtomicInteger();
+		IProgressMonitor monitor = new NullProgressMonitor() {
+			@Override
+			public boolean isCanceled() {
+				return calls.incrementAndGet() > 2;
+			}
+		};
+
+		IStatus status = performValidation(monitor);
+
+		assertEquals(IStatus.CANCEL, status.getSeverity());
+		// The whole batch goes back for reconciliation, even the unit already processed before
+		// the cancellation hit: simpler and still correct, if slightly redundant on the next pass.
+		assertTrue(toReconcile.contains(cu1), "A canceled validation must not lose units already processed in this batch");
+		assertTrue(toReconcile.contains(cu2), "A canceled validation must not lose units not yet reached in this batch");
+
+		closeDocument(cu1);
+		closeDocument(cu2);
 	}
 
 	@Test
