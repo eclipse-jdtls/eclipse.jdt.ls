@@ -218,18 +218,25 @@ public abstract class BaseDocumentLifeCycleHandler {
 			toReconcile.clear();
 		}
 		if (monitor.isCanceled()) {
+			requeue(cusToReconcile);
 			return Status.CANCEL_STATUS;
 		}
 		// first reconcile all units with content changes
 		SubMonitor progress = SubMonitor.convert(monitor, cusToReconcile.size() + 1);
 		synchronized(reconcileLock) {
-			for (ICompilationUnit cu : cusToReconcile) {
-				if (monitor.isCanceled()) {
-					return Status.CANCEL_STATUS;
+			try {
+				for (ICompilationUnit cu : cusToReconcile) {
+					if (monitor.isCanceled()) {
+						requeue(cusToReconcile);
+						return Status.CANCEL_STATUS;
+					}
+					cu.makeConsistent(progress);
+					toValidate.add(cu);
+					//cu.reconcile(ICompilationUnit.NO_AST, false, null, progress.newChild(1));
 				}
-				cu.makeConsistent(progress);
-				toValidate.add(cu);
-				//cu.reconcile(ICompilationUnit.NO_AST, false, null, progress.newChild(1));
+			} catch (OperationCanceledException e) {
+				requeue(cusToReconcile);
+				throw e;
 			}
 		}
 
@@ -254,6 +261,13 @@ public abstract class BaseDocumentLifeCycleHandler {
 		return Status.OK_STATUS;
 	}
 
+	// A canceled validation's units go back to be reconciled: the triggerValidation that canceled it schedules it again
+	private void requeue(List<ICompilationUnit> units) {
+		synchronized (toReconcile) {
+			toReconcile.addAll(units);
+		}
+	}
+
 	public IStatus validateDocument(String uri, boolean debounce, IProgressMonitor monitor) throws JavaModelException {
 		ICompilationUnit unit = resolveCompilationUnit(uri);
 		if (unit == null || unit.getResource() == null || unit.getResource().isDerived()) {
@@ -266,8 +280,8 @@ public abstract class BaseDocumentLifeCycleHandler {
 		}
 		sharedASTProvider.setActiveJavaElement(unit);
 		if (debounce && publishDiagnosticsJob != null) {
+			// The job never has a rule, and setRule throws while it runs, which would skip the schedule below
 			publishDiagnosticsJob.cancel();
-			publishDiagnosticsJob.setRule(null);
 			if (monitor.isCanceled()) {
 				return Status.CANCEL_STATUS;
 			}
@@ -300,6 +314,10 @@ public abstract class BaseDocumentLifeCycleHandler {
 				return Status.CANCEL_STATUS;
 			}
 			publishDiagnostics(rootToValidate, progress.newChild(1));
+			// A canceled reconcile reports no problems, so the unit stays for the job that replaced this one
+			if (monitor.isCanceled()) {
+				return Status.CANCEL_STATUS;
+			}
 			toValidate.remove(rootToValidate);
 		}
 		JavaLanguageServerPlugin.logInfo("Validated " + validateCopy.size() + ". Took " + (System.currentTimeMillis() - start) + " ms");
