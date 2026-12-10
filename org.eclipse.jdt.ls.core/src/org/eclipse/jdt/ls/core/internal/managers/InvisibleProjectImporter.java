@@ -178,7 +178,7 @@ public class InvisibleProjectImporter extends AbstractProjectImporter {
 
 		IPath outputPath = getOutputPath(javaProject, preferencesManager.getPreferences().getInvisibleProjectOutputPath(), false /*isUpdate*/);
 
-		IClasspathEntry[] classpathEntries = resolveClassPathEntries(javaProject, new ArrayList<>(sourcePaths), excludingPaths, outputPath);
+		IClasspathEntry[] classpathEntries = resolveClassPathEntries(javaProject, new ArrayList<>(sourcePaths), excludingPaths, outputPath, sourcePathsFromPreferences == null);
 		javaProject.setRawClasspath(classpathEntries, outputPath, monitor);
 
 		if (forceUpdateLibPath && preferencesManager != null && preferencesManager.getPreferences() != null) {
@@ -390,7 +390,7 @@ public class InvisibleProjectImporter extends AbstractProjectImporter {
 			}
 			List<IPath> excludingPaths = getExcludingPath(javaProject, rootPath, workspaceLinkFolder);
 			IPath outputPath = getOutputPath(javaProject, getPreferences().getInvisibleProjectOutputPath(), false /*isUpdate*/);
-			IClasspathEntry[] classpathEntries = resolveClassPathEntries(javaProject, new ArrayList<>(sourcePaths), excludingPaths, outputPath);
+			IClasspathEntry[] classpathEntries = resolveClassPathEntries(javaProject, new ArrayList<>(sourcePaths), excludingPaths, outputPath, true);
 
 			WorkspaceJob updateClasspathJob = new WorkspaceJob("Update invisible project classpath") {
 
@@ -415,11 +415,15 @@ public class InvisibleProjectImporter extends AbstractProjectImporter {
 	}
 
 	public static IClasspathEntry[] resolveClassPathEntries(IJavaProject javaProject, List<IPath> sourcePaths, List<IPath> excludingPaths, IPath outputPath) throws CoreException {
+		return resolveClassPathEntries(javaProject, sourcePaths, excludingPaths, outputPath, false);
+	}
+
+	public static IClasspathEntry[] resolveClassPathEntries(IJavaProject javaProject, List<IPath> sourcePaths, List<IPath> excludingPaths, IPath outputPath, boolean restrictNewEntriesToJavaFiles) throws CoreException {
 		Map<IPath, IPath> sourceAndOutput = new HashMap<>();
 		for (IPath sourcePath : sourcePaths) {
 			sourceAndOutput.put(sourcePath, null);
 		}
-		return ProjectUtils.resolveClassPathEntries(javaProject, sourceAndOutput, excludingPaths, outputPath);
+		return ProjectUtils.resolveClassPathEntries(javaProject, sourceAndOutput, excludingPaths, outputPath, restrictNewEntriesToJavaFiles);
 	}
 
 	public static IPath getOutputPath(IJavaProject javaProject, String outputPath, boolean isUpdate) throws CoreException {
