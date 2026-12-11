@@ -365,6 +365,19 @@ public abstract class AbstractProjectsManagerBasedTest {
 		return false;
 	}
 
+	/**
+	 * Imports {@code fixturePath} only if {@code projectName} isn't already present, letting a
+	 * {@link #reuseProjectsAcrossTests()} subclass skip reimporting at an individual per-test
+	 * import call site without repeating the same existence check inline. See issue #3621.
+	 */
+	protected IProject importProjectOnce(String fixturePath, String projectName) throws Exception {
+		IProject existing = WorkspaceHelper.getProject(projectName);
+		if (existing == null || !existing.exists()) {
+			importProjects(fixturePath);
+		}
+		return WorkspaceHelper.getProject(projectName);
+	}
+
 	protected void assertIsJavaProject(IProject project) {
 		assertNotNull(project);
 		assertTrue(ProjectUtils.isJavaProject(project), project.getName() +" is missing the Java nature");
