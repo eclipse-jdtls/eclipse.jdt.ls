@@ -31,6 +31,19 @@ import org.junit.jupiter.api.Test;
 
 public class JshDefinitionTest extends AbstractProjectsManagerBasedTest {
 
+	// All tests only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	/**
 	 * Regression test: clicking "Bar" on the second line used to jump into "System" on the first
 	 * line, because the query position was never translated from the original .jsh document's
@@ -39,8 +52,7 @@ public class JshDefinitionTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testDefinitionOnImportedClassResolvesToItsOwnFile() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/Definition.jsh";
 
 		String line0 = "System.out.println(\"Hello\");";
@@ -70,8 +82,7 @@ public class JshDefinitionTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testDefinitionWithinSameScriptTranslatesRange() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/DefinitionSelf.jsh";
 
 		String line0 = "int answer = 42;";
@@ -106,8 +117,7 @@ public class JshDefinitionTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testDefinitionOnSplitFieldTranslatesRange() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/DefinitionSplitField.jsh";
 
 		String line0 = "var n = 2;";
@@ -135,8 +145,7 @@ public class JshDefinitionTest extends AbstractProjectsManagerBasedTest {
 
 	@Test
 	public void testDefinitionOutsideContentReturnsEmpty() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/DefinitionEmpty.jsh";
 
 		String content = "int x = 1;";

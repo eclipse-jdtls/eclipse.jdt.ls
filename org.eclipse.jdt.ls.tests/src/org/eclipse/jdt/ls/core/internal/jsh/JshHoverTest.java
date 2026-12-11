@@ -31,10 +31,22 @@ import org.junit.jupiter.api.Test;
 
 public class JshHoverTest extends AbstractProjectsManagerBasedTest {
 
+	// All tests only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@Test
 	public void testHoverResolvesAgainstRealClasspath() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/Hover.jsh";
 
 		String content = "org.apache.commons.lang3.StringUtils.isBlank(\"\");";
@@ -67,8 +79,7 @@ public class JshHoverTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testHoverOnSecondLineResolvesToOriginalLine() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/HoverSecondLine.jsh";
 
 		String line0 = "int x = 1;";
@@ -104,8 +115,7 @@ public class JshHoverTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testHoverSignatureDoesNotLeakTheSyntheticWrapperClassName() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/HoverNoLeak.jsh";
 
 		String line0 = "void doSomething() {";
@@ -143,8 +153,7 @@ public class JshHoverTest extends AbstractProjectsManagerBasedTest {
 
 	@Test
 	public void testHoverOutsideContentReturnsEmpty() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/HoverEmpty.jsh";
 
 		String content = "int x = 1;";

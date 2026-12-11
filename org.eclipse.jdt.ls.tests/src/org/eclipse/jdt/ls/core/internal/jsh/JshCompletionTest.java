@@ -39,12 +39,24 @@ import org.junit.jupiter.api.Test;
 
 public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 
+	// All tests only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@Test
 	public void testCompletionResolvesToOriginalJshCoordinates() throws Exception {
 		when(preferenceManager.getClientPreferences().isResolveAdditionalTextEditsSupport()).thenReturn(true);
 
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/Completion.jsh";
 
 		String content = "org.apache.commons.lang3.StringUtils.isBla";
@@ -91,8 +103,7 @@ public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testSpaceTriggeredCompletionReturnsNoProposals() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/SpaceTrigger.jsh";
 
 		String content = "org.apache.commons.lang3.StringUtils.isBlank(\"x\"); ";
@@ -123,8 +134,7 @@ public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 	public void testCompletionOnSecondLineResolvesToOriginalLine() throws Exception {
 		when(preferenceManager.getClientPreferences().isResolveAdditionalTextEditsSupport()).thenReturn(true);
 
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/CompletionSecondLine.jsh";
 
 		String line0 = "int x = 1;";
@@ -176,8 +186,7 @@ public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 	public void testResolveWithCancelledMonitorDoesNotDoubleTranslateAnAlreadyCorrectEdit() throws Exception {
 		when(preferenceManager.getClientPreferences().isResolveAdditionalTextEditsSupport()).thenReturn(true);
 
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/CancelledResolve.jsh";
 
 		String line0 = "int x = 1;";
@@ -234,8 +243,7 @@ public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 		when(preferenceManager.getClientPreferences().isCompletionListItemDefaultsSupport()).thenReturn(true);
 		when(preferenceManager.getClientPreferences().isCompletionListItemDefaultsPropertySupport("editRange")).thenReturn(true);
 
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/ItemDefaults.jsh";
 
 		String line0 = "int x = 1;";
@@ -275,8 +283,7 @@ public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 	public void testAdditionalTextEditForImportIsDroppedNotLeftInSyntheticCoordinates() throws Exception {
 		when(preferenceManager.getClientPreferences().isResolveAdditionalTextEditsSupport()).thenReturn(true);
 
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/ImportCompletion.jsh";
 
 		// Unqualified reference to a type that isn't covered by JShell's default imports, on a
@@ -327,8 +334,7 @@ public class JshCompletionTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testCompletionOnIncompleteTrailingStatement() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/Incomplete.jsh";
 
 		String line1 = "System.out.";
