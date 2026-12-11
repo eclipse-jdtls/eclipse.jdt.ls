@@ -34,10 +34,22 @@ public class WorkspaceTextDocumentContentTest extends AbstractProjectsManagerBas
 	private JDTLanguageServer server;
 	private IProject project;
 
+	// All tests only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("maven/salut");
-		project = WorkspaceHelper.getProject("foo.bar-salut");
+		project = importProjectOnce("maven/salut", "foo.bar-salut");
 		server = new JDTLanguageServer(projectsManager, preferenceManager);
 	}
 
