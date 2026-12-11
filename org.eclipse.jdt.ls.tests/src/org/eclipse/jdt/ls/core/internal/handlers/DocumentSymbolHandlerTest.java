@@ -62,9 +62,27 @@ public class DocumentSymbolHandlerTest extends AbstractProjectsManagerBasedTest 
 	private IProject project;
 	private IProject noSourceProject;
 
+	// All tests only read from "foo.bar-salut"/"source-attachment" (and one also imports its own
+	// separate "reference" project); import them once and reuse instead of reimporting/deleting
+	// them (a real Maven resolution) before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProjects() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects(Arrays.asList("maven/salut", "eclipse/source-attachment"));
+		IProject existingSalut = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject existingSourceAttachment = WorkspaceHelper.getProject("source-attachment");
+		if (existingSalut == null || !existingSalut.exists() || existingSourceAttachment == null || !existingSourceAttachment.exists()) {
+			importProjects(Arrays.asList("maven/salut", "eclipse/source-attachment"));
+		}
 		project = WorkspaceHelper.getProject("foo.bar-salut");
 		noSourceProject = WorkspaceHelper.getProject("source-attachment");
 	}
