@@ -414,7 +414,11 @@ public class InlineMethodTest extends AbstractSelectionTest {
 		// inline-refactoring confirmation: this is the one branch where the change used to be
 		// computed lazily (only once the action was resolved/executed) rather than eagerly while
 		// listing code actions, so it's the branch most likely to show a real regression, if any.
+		// Resolve support must be on too, otherwise CodeActionHandler itself eagerly computes the
+		// change while listing (since it can't send a lazy edit without resolve), masking the very
+		// branch this test means to isolate.
 		when(preferenceManager.getClientPreferences().isInlineRefactoringConfirmationSupported()).thenReturn(false);
+		when(preferenceManager.getClientPreferences().isResolveCodeActionSupported()).thenReturn(true);
 		ICompilationUnit privateUnit = unit("class E { private int /*]*/answer/*[*/() { return 7; } }");
 		ICompilationUnit publicUnit = testSourceFolder.createPackageFragment("test2", false, null)
 				.createCompilationUnit("F.java", "package test2;\npublic class F { public int /*]*/answer/*[*/() { return 7; } }", false, null);
