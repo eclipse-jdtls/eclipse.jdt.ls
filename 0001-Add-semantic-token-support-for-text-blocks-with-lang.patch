@@ -1,0 +1,346 @@
+From 5674d0109d5453621c607ed12833e287049579c7 Mon Sep 17 00:00:00 2001
+From: Jeff Johnston <jjohnstn@redhat.com>
+Date: Thu, 19 Nov 2026 22:40:04 -0500
+Subject: [PATCH] Add semantic token support for text blocks with //
+ language=xxx comments
+
+When a line comment matching // language=xxx precedes a Java text block,
+the text block content is tokenized according to the specified language
+and semantic tokens are returned for editor-level syntax coloring.
+
+For language=java, the built-in JavaCodeTokenizer from
+jdt.core.manipulation provides rich heuristic-based coloring. For other
+languages, the textBlockCodeTokenizers extension point is used to load
+an ITextBlockCodeTokenizer implementation (e.g., backed by tm4e).
+
+Adds COMMENT, STRING, NUMBER, and OPERATOR to the LSP semantic token
+type legend to support text block content tokens.
+
+Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+---
+ .../semantictokens/SemanticTokensVisitor.java | 204 +++++++++++++++++-
+ .../internal/semantictokens/TokenType.java    |   5 +
+ .../src/main/java/foo/TextBlocks.java         |  14 ++
+ .../handlers/SemanticTokensHandlerTest.java   |  11 +
+ 4 files changed, 229 insertions(+), 5 deletions(-)
+ create mode 100644 org.eclipse.jdt.ls.tests/projects/maven/semantic-tokens/src/main/java/foo/TextBlocks.java
+
+diff --git a/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/SemanticTokensVisitor.java b/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/SemanticTokensVisitor.java
+index 0ce55ade..07da193d 100644
+--- a/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/SemanticTokensVisitor.java
++++ b/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/SemanticTokensVisitor.java
+@@ -14,8 +14,16 @@
+ package org.eclipse.jdt.ls.core.internal.semantictokens;
+ 
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+-
++import java.util.Locale;
++import java.util.Set;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++import org.eclipse.core.runtime.IConfigurationElement;
++import org.eclipse.core.runtime.ILog;
++import org.eclipse.core.runtime.Platform;
+ import org.eclipse.jdt.core.compiler.IScanner;
+ import org.eclipse.jdt.core.compiler.ITerminalSymbols;
+ import org.eclipse.jdt.core.compiler.InvalidInputException;
+@@ -47,16 +55,32 @@ import org.eclipse.jdt.core.dom.RequiresDirective;
+ import org.eclipse.jdt.core.dom.SimpleName;
+ import org.eclipse.jdt.core.dom.SimpleType;
+ import org.eclipse.jdt.core.dom.TagElement;
++import org.eclipse.jdt.core.dom.TextBlock;
+ import org.eclipse.jdt.core.dom.Type;
+ import org.eclipse.jdt.core.dom.TypeDeclaration;
+ import org.eclipse.jdt.core.dom.TypeLiteral;
++import org.eclipse.jdt.core.manipulation.ITextBlockCodeTokenizer;
++import org.eclipse.jdt.core.manipulation.ITextBlockCodeTokenizer.CodeToken;
++import org.eclipse.jdt.core.manipulation.ITextBlockCodeTokenizer.CodeTokenType;
++import org.eclipse.jdt.core.manipulation.internal.javadoc.JavaCodeTokenizer;
++import org.eclipse.jdt.core.manipulation.internal.javadoc.JavaCodeTokenizer.JavaCodeToken;
+ import org.eclipse.jdt.internal.core.dom.util.DOMASTUtil;
+ import org.eclipse.jdt.ls.core.internal.JDTUtils;
+ import org.eclipse.lsp4j.SemanticTokens;
+ import org.eclipse.lsp4j.jsonrpc.util.ToStringBuilder;
+ 
+ public class SemanticTokensVisitor extends ASTVisitor {
++
++	private static final String EXTENSION_POINT_ID = "org.eclipse.jdt.core.manipulation.textBlockCodeTokenizers"; //$NON-NLS-1$
++	private static final Pattern LANGUAGE_COMMENT_PATTERN = Pattern.compile("^\\s*//\\s*language\\s*=\\s*(\\w+)\\s*$"); //$NON-NLS-1$
++	private static final Set<String> JAVA_LANGUAGES = Set.of("java"); //$NON-NLS-1$
++
++	private static volatile ITextBlockCodeTokenizer textBlockCodeTokenizer;
++	private static volatile boolean textBlockCodeTokenizerInitialized;
++	private static volatile boolean textBlockCodeTokenizerFailed;
++
+ 	private CompilationUnit cu;
++	private String source;
+ 	private IScanner scanner;
+ 	private List<SemanticToken> tokens;
+ 
+@@ -65,13 +89,14 @@ public class SemanticTokensVisitor extends ASTVisitor {
+ 		this.cu = unit;
+ 		this.tokens = new ArrayList<>();
+ 		this.scanner = null;
++		this.source = null;
+ 
+ 		if (unit.getTypeRoot() != null && unit.getTypeRoot().getJavaProject() != null) {
+ 			this.scanner = JDTUtils.createScanner(unit.getTypeRoot().getJavaProject(), false, false, false);
+ 			try {
+-				String source = unit.getTypeRoot().getSource();
+-				if (source != null) {
+-					this.scanner.setSource(source.toCharArray());
++				this.source = unit.getTypeRoot().getSource();
++				if (this.source != null) {
++					this.scanner.setSource(this.source.toCharArray());
+ 				} else {
+ 					this.scanner = null;
+ 				}
+@@ -81,7 +106,7 @@ public class SemanticTokensVisitor extends ASTVisitor {
+ 		}
+ 	}
+ 
+-	private class SemanticToken {
++	private static class SemanticToken {
+ 		private final TokenType tokenType;
+ 		private final int tokenModifiers;
+ 		private final int offset;
+@@ -214,6 +239,175 @@ public class SemanticTokensVisitor extends ASTVisitor {
+ 		addToken(node, tokenType, 0);
+ 	}
+ 
++	@Override
++	public boolean visit(TextBlock node) {
++		if (source == null) {
++			return false;
++		}
++		String language = findLanguageComment(source, node);
++		if (language != null) {
++			List<SemanticToken> textBlockTokens = tokenizeTextBlock(node, language);
++			tokens.addAll(textBlockTokens);
++		}
++		return false;
++	}
++
++	private static String findLanguageComment(String source, TextBlock textBlock) {
++		int tbStart = textBlock.getStartPosition();
++		int lineStart = findLineStart(source, tbStart);
++		int prevLineEnd = lineStart - 1;
++		if (prevLineEnd < 0) {
++			return null;
++		}
++		while (prevLineEnd >= 0 && (source.charAt(prevLineEnd) == '\n' || source.charAt(prevLineEnd) == '\r')) {
++			prevLineEnd--;
++		}
++		if (prevLineEnd < 0) {
++			return null;
++		}
++		int prevLineStart = findLineStart(source, prevLineEnd);
++		String prevLine = source.substring(prevLineStart, prevLineEnd + 1);
++		Matcher matcher = LANGUAGE_COMMENT_PATTERN.matcher(prevLine);
++		if (matcher.matches()) {
++			return matcher.group(1).toLowerCase(Locale.ROOT);
++		}
++		return null;
++	}
++
++	private static int findLineStart(String source, int offset) {
++		int pos = offset - 1;
++		while (pos >= 0) {
++			char ch = source.charAt(pos);
++			if (ch == '\n' || ch == '\r') {
++				return pos + 1;
++			}
++			pos--;
++		}
++		return 0;
++	}
++
++	private static List<SemanticToken> tokenizeTextBlock(TextBlock textBlock, String language) {
++		String escaped = textBlock.getEscapedValue();
++		int contentStart = escaped.indexOf('\n');
++		if (contentStart < 0) {
++			return Collections.emptyList();
++		}
++		contentStart++;
++		int contentEnd = escaped.length() - 3; // before closing """
++		if (contentEnd <= contentStart) {
++			return Collections.emptyList();
++		}
++		String content = escaped.substring(contentStart, contentEnd);
++		int baseOffset = textBlock.getStartPosition() + contentStart;
++
++		if (JAVA_LANGUAGES.contains(language)) {
++			return tokenizeJava(content, baseOffset);
++		}
++		return tokenizeWithTextBlockCodeTokenizer(content, baseOffset, language);
++	}
++
++	private static List<SemanticToken> tokenizeJava(String content, int baseOffset) {
++		List<JavaCodeToken> javaTokens = JavaCodeTokenizer.tokenizeToTokens(content);
++		List<SemanticToken> result = new ArrayList<>(javaTokens.size());
++		for (JavaCodeToken jt : javaTokens) {
++			TokenType type = mapJavaCssClassToTokenType(jt.cssClass());
++			if (type != null) {
++				result.add(new SemanticToken(baseOffset + jt.offset(), jt.length(), type, 0));
++			}
++		}
++		return result;
++	}
++
++	private static TokenType mapJavaCssClassToTokenType(String cssClass) {
++		if (cssClass == null) {
++			return null;
++		}
++		return switch (cssClass) {
++			case "jc-keyword", "jc-keyword-return" -> TokenType.KEYWORD; //$NON-NLS-1$ //$NON-NLS-2$
++			case "jc-string" -> TokenType.STRING; //$NON-NLS-1$
++			case "jc-comment" -> TokenType.COMMENT; //$NON-NLS-1$
++			case "jc-annotation" -> TokenType.ANNOTATION; //$NON-NLS-1$
++			case "jc-type" -> TokenType.CLASS; //$NON-NLS-1$
++			case "jc-method-decl", "jc-method" -> TokenType.METHOD; //$NON-NLS-1$ //$NON-NLS-2$
++			case "jc-param" -> TokenType.PARAMETER; //$NON-NLS-1$
++			case "jc-local-var-decl", "jc-local-var" -> TokenType.VARIABLE; //$NON-NLS-1$ //$NON-NLS-2$
++			case "jc-number" -> TokenType.NUMBER; //$NON-NLS-1$
++			case "jc-type-arg" -> TokenType.TYPE_PARAMETER; //$NON-NLS-1$
++			case "jc-field", "jc-static-field", "jc-static-final-field" -> TokenType.PROPERTY; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
++			case "jc-enum" -> TokenType.ENUM; //$NON-NLS-1$
++			default -> null;
++		};
++	}
++
++	private static List<SemanticToken> tokenizeWithTextBlockCodeTokenizer(String content, int baseOffset, String language) {
++		ITextBlockCodeTokenizer tokenizer = getTextBlockCodeTokenizer();
++		if (tokenizer == null) {
++			return Collections.emptyList();
++		}
++		List<CodeToken> codeTokens;
++		try {
++			codeTokens = tokenizer.tokenizeCode(language, content);
++		} catch (Exception | LinkageError e) {
++			if (!textBlockCodeTokenizerFailed) {
++				textBlockCodeTokenizerFailed = true;
++				ILog.get().warn("Text block code tokenizer failed: " + e.getMessage()); //$NON-NLS-1$
++			}
++			return Collections.emptyList();
++		}
++		if (codeTokens == null) {
++			return Collections.emptyList();
++		}
++		List<SemanticToken> result = new ArrayList<>(codeTokens.size());
++		for (CodeToken ct : codeTokens) {
++			TokenType type = mapCodeTokenTypeToTokenType(ct.type());
++			if (type != null) {
++				result.add(new SemanticToken(baseOffset + ct.offset(), ct.length(), type, 0));
++			}
++		}
++		return result;
++	}
++
++	private static TokenType mapCodeTokenTypeToTokenType(CodeTokenType type) {
++		return switch (type) {
++			case KEYWORD -> TokenType.KEYWORD;
++			case STRING -> TokenType.STRING;
++			case SINGLE_LINE_COMMENT, MULTI_LINE_COMMENT -> TokenType.COMMENT;
++			case NUMBER -> TokenType.NUMBER;
++			case OPERATOR, BRACKET -> TokenType.OPERATOR;
++			case TYPE -> TokenType.CLASS;
++			case METHOD -> TokenType.METHOD;
++			case VARIABLE -> TokenType.VARIABLE;
++			case DEFAULT -> null;
++		};
++	}
++
++	private static ITextBlockCodeTokenizer getTextBlockCodeTokenizer() {
++		if (!textBlockCodeTokenizerInitialized) {
++			initTextBlockCodeTokenizer();
++		}
++		return textBlockCodeTokenizer;
++	}
++
++	private static synchronized void initTextBlockCodeTokenizer() {
++		if (textBlockCodeTokenizerInitialized) {
++			return;
++		}
++		try {
++			IConfigurationElement[] elements = Platform.getExtensionRegistry()
++					.getConfigurationElementsFor(EXTENSION_POINT_ID);
++			for (IConfigurationElement element : elements) {
++				Object obj = element.createExecutableExtension("class"); //$NON-NLS-1$
++				if (obj instanceof ITextBlockCodeTokenizer tokenizer) {
++					textBlockCodeTokenizer = tokenizer;
++					break;
++				}
++			}
++		} catch (Exception e) {
++			ILog.get().warn("Failed to load text block code tokenizer: " + e.getMessage()); //$NON-NLS-1$
++		}
++		textBlockCodeTokenizerInitialized = true;
++	}
++
+ 	@Override
+ 	public boolean visit(TypeLiteral node) {
+ 		acceptNode(node.getType());
+diff --git a/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/TokenType.java b/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/TokenType.java
+index a1de4d40..f752a948 100644
+--- a/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/TokenType.java
++++ b/org.eclipse.jdt.ls.core/src/org/eclipse/jdt/ls/core/internal/semantictokens/TokenType.java
+@@ -36,6 +36,11 @@ public enum TokenType {
+ 	KEYWORD(SemanticTokenTypes.Keyword),
+ 	ANNOTATION(SemanticTokenTypes.Decorator),
+ 
++	COMMENT(SemanticTokenTypes.Comment),
++	STRING(SemanticTokenTypes.String),
++	NUMBER(SemanticTokenTypes.Number),
++	OPERATOR(SemanticTokenTypes.Operator),
++
+ 	// Custom token types
+ 	ANNOTATION_MEMBER("annotationMember"),
+ 	RECORD("record"),
+diff --git a/org.eclipse.jdt.ls.tests/projects/maven/semantic-tokens/src/main/java/foo/TextBlocks.java b/org.eclipse.jdt.ls.tests/projects/maven/semantic-tokens/src/main/java/foo/TextBlocks.java
+new file mode 100644
+index 00000000..453d7991
+--- /dev/null
++++ b/org.eclipse.jdt.ls.tests/projects/maven/semantic-tokens/src/main/java/foo/TextBlocks.java
+@@ -0,0 +1,14 @@
++package foo;
++
++public class TextBlocks {
++	// language=java
++	String javaBlock = """
++		public class Hello {
++			int x = 42;
++		}
++		""";
++
++	String noAnnotation = """
++		just a plain text block
++		""";
++}
+diff --git a/org.eclipse.jdt.ls.tests/src/org/eclipse/jdt/ls/core/internal/handlers/SemanticTokensHandlerTest.java b/org.eclipse.jdt.ls.tests/src/org/eclipse/jdt/ls/core/internal/handlers/SemanticTokensHandlerTest.java
+index 6ad6304d..5960dda0 100644
+--- a/org.eclipse.jdt.ls.tests/src/org/eclipse/jdt/ls/core/internal/handlers/SemanticTokensHandlerTest.java
++++ b/org.eclipse.jdt.ls.tests/src/org/eclipse/jdt/ls/core/internal/handlers/SemanticTokensHandlerTest.java
+@@ -499,6 +499,17 @@ public class SemanticTokensHandlerTest extends AbstractProjectsManagerBasedTest
+ 				.endAssertion();
+ 	}
+ 
++	@Test
++	public void testSemanticTokens_TextBlockWithLanguageComment() throws JavaModelException {
++		TokenAssertionHelper.beginAssertion(getURI("TextBlocks.java"), "keyword", "number", "class", "string", "comment")
++			.assertNextToken("public", "keyword")
++			.assertNextToken("class", "keyword")
++			.assertNextToken("Hello", "class")
++			.assertNextToken("int", "keyword")
++			.assertNextToken("42", "number")
++		.endAssertion();
++	}
++
+ 	private String getURI(String compilationUnitName) {
+ 		return JDTUtils.toURI(fooPackage.getCompilationUnit(compilationUnitName));
+ 	}
+-- 
+2.56.1
+
