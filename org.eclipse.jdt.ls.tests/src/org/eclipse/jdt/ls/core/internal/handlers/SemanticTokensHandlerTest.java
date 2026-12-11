@@ -61,7 +61,9 @@ public class SemanticTokensHandlerTest extends AbstractProjectsManagerBasedTest 
 	@org.junit.jupiter.api.AfterAll
 	public static void tearDownSharedProject() throws Exception {
 		WorkspaceHelper.deleteAllProjects();
-		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	@BeforeEach
@@ -98,8 +100,20 @@ public class SemanticTokensHandlerTest extends AbstractProjectsManagerBasedTest 
 	}
 
 	@Test
-	public void testSemanticTokens_SourceAttachment() throws JavaModelException {
-		addTestLibraryToClasspath();
+	public void testSemanticTokens_SourceAttachment() throws Exception {
+		try {
+			addTestLibraryToClasspath();
+			testSemanticTokens_SourceAttachmentImpl();
+		} finally {
+			// Restoring just the raw classpath entries isn't enough to undo this mutation (the
+			// library entry points at a jar that isn't actually part of the fixture, which can leave
+			// the JavaModel's build state broken); delete the shared project instead so the next
+			// test's setup() guard reimports it fresh. See issue #3621 PR review.
+			semanticTokensProject.getProject().delete(true, true, null);
+		}
+	}
+
+	private void testSemanticTokens_SourceAttachmentImpl() throws JavaModelException {
 		TokenAssertionHelper.beginAssertion(classFileUri)
 			.assertNextToken("foo", "namespace")
 			.assertNextToken("public", "modifier")

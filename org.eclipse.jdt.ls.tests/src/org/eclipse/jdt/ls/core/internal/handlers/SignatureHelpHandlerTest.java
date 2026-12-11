@@ -86,7 +86,9 @@ public class SignatureHelpHandlerTest extends AbstractCompilationUnitBasedTest {
 	@org.junit.jupiter.api.AfterAll
 	public static void tearDownSharedProject() throws Exception {
 		WorkspaceHelper.deleteAllProjects();
-		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	@org.junit.jupiter.api.AfterEach
@@ -701,14 +703,21 @@ public class SignatureHelpHandlerTest extends AbstractCompilationUnitBasedTest {
 
 	@Test
 	public void testSignatureHelp_record() throws Exception {
+		// Like testSignatureHelp_textBlock, this needs a separate java16-compliant project rather
+		// than the shared/reused "hello" project; clean it up itself so it doesn't linger in the
+		// workspace for the remainder of the suite. See issue #3621.
 		importProjects("eclipse/java16");
 		IProject proj = WorkspaceHelper.getProject("java16");
-		IJavaProject javaProject = JavaCore.create(proj);
-		ICompilationUnit unit = (ICompilationUnit) javaProject.findElement(new Path("foo/bar/Bar.java"));
-		SignatureHelp help = getSignatureHelp(unit, 11, 10);
-		assertNotNull(help);
-		SignatureInformation signature = help.getSignatures().get(help.getActiveSignature());
-		assertTrue(signature.getLabel().equals("Edge(int fromNodeId, int toNodeId, Object fromPoint, Object toPoint, double length, Object profile)"));
+		try {
+			IJavaProject javaProject = JavaCore.create(proj);
+			ICompilationUnit unit = (ICompilationUnit) javaProject.findElement(new Path("foo/bar/Bar.java"));
+			SignatureHelp help = getSignatureHelp(unit, 11, 10);
+			assertNotNull(help);
+			SignatureInformation signature = help.getSignatures().get(help.getActiveSignature());
+			assertTrue(signature.getLabel().equals("Edge(int fromNodeId, int toNodeId, Object fromPoint, Object toPoint, double length, Object profile)"));
+		} finally {
+			proj.delete(true, true, null);
+		}
 	}
 
 	@Test
@@ -856,25 +865,32 @@ public class SignatureHelpHandlerTest extends AbstractCompilationUnitBasedTest {
 
 	@Test
 	public void testSignatureHelp_textBlock() throws Exception {
+		// Unlike the rest of this class, this test needs a separate java16-compliant project rather
+		// than the shared/reused "hello" project; it isn't covered by reuseProjectsAcrossTests(), so
+		// clean it up itself instead of leaving it in the workspace for the remainder of the suite.
 		importProjects("eclipse/java16");
-		project = WorkspaceHelper.getProject("java16");
-		IJavaProject javaProject = JavaCore.create(project);
-		sourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src/main/java"));
-		IPackageFragment pack1 = sourceFolder.createPackageFragment("foo.bar", false, null);
-		StringBuilder buf = new StringBuilder();
-		buf.append("package test1;\n");
-		buf.append("public class E {\n");
-		buf.append("	public void bar() {\n");
-		buf.append("		System.out.println(\"\"\"\n");
-		buf.append("			(,{,[],})\"\"\");\n");
-		buf.append("	}\n");
-		buf.append("}\n");
-		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
-		SignatureHelp help = getSignatureHelp(cu, 4, 10);
-		assertNotNull(help);
-		SignatureInformation signature = help.getSignatures().get(help.getActiveSignature());
-		assertTrue(signature.getLabel().startsWith("println(String"));
-		assertEquals(0, help.getActiveParameter().intValue());
+		IProject java16Project = WorkspaceHelper.getProject("java16");
+		try {
+			IJavaProject javaProject = JavaCore.create(java16Project);
+			IPackageFragmentRoot java16SourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src/main/java"));
+			IPackageFragment pack1 = java16SourceFolder.createPackageFragment("foo.bar", false, null);
+			StringBuilder buf = new StringBuilder();
+			buf.append("package test1;\n");
+			buf.append("public class E {\n");
+			buf.append("	public void bar() {\n");
+			buf.append("		System.out.println(\"\"\"\n");
+			buf.append("			(,{,[],})\"\"\");\n");
+			buf.append("	}\n");
+			buf.append("}\n");
+			ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
+			SignatureHelp help = getSignatureHelp(cu, 4, 10);
+			assertNotNull(help);
+			SignatureInformation signature = help.getSignatures().get(help.getActiveSignature());
+			assertTrue(signature.getLabel().startsWith("println(String"));
+			assertEquals(0, help.getActiveParameter().intValue());
+		} finally {
+			java16Project.delete(true, true, null);
+		}
 	}
 
 	@Test
@@ -1103,28 +1119,36 @@ public class SignatureHelpHandlerTest extends AbstractCompilationUnitBasedTest {
 
 	@Test
 	public void testSignatureHelp_assertEquals() throws Exception {
+		// Like testSignatureHelp_textBlock, this needs its own project rather than the shared/reused
+		// "hello" project; use local variables (not the shared "project"/"sourceFolder" fields, which
+		// the class-level @AfterEach reads) and clean the project up afterward so it doesn't linger
+		// in the workspace for the remainder of the suite. See issue #3621.
 		importProjects("maven/classpathtest");
-		project = WorkspaceHelper.getProject("test-classpathtest");
-		IJavaProject javaProject = JavaCore.create(project);
-		sourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src/test/java"));
-		IPackageFragment pack1 = sourceFolder.createPackageFragment("test1", false, null);
-		StringBuilder buf = new StringBuilder();
-		buf.append("package test1;\n");
-		buf.append("import static org.junit.Assert.assertEquals;\n");
-		buf.append("public class E {\n");
-		buf.append("	public static void main(String[] args) {\n");
-		buf.append("		 long num = 1;\n");
-		buf.append("		 assertEquals(num,num)\n");
-		buf.append("	}\n");
-		buf.append("}\n");
-		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
-		testAssertEquals(cu, 5, 16);
-		testAssertEquals(cu, 5, 17);
-		testAssertEquals(cu, 5, 18);
-		testAssertEquals(cu, 5, 19);
-		testAssertEquals(cu, 5, 20);
-		testAssertEquals(cu, 5, 21);
-		testAssertEquals(cu, 5, 22);
+		IProject classpathTestProject = WorkspaceHelper.getProject("test-classpathtest");
+		try {
+			IJavaProject javaProject = JavaCore.create(classpathTestProject);
+			IPackageFragmentRoot classpathTestSourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src/test/java"));
+			IPackageFragment pack1 = classpathTestSourceFolder.createPackageFragment("test1", false, null);
+			StringBuilder buf = new StringBuilder();
+			buf.append("package test1;\n");
+			buf.append("import static org.junit.Assert.assertEquals;\n");
+			buf.append("public class E {\n");
+			buf.append("	public static void main(String[] args) {\n");
+			buf.append("		 long num = 1;\n");
+			buf.append("		 assertEquals(num,num)\n");
+			buf.append("	}\n");
+			buf.append("}\n");
+			ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
+			testAssertEquals(cu, 5, 16);
+			testAssertEquals(cu, 5, 17);
+			testAssertEquals(cu, 5, 18);
+			testAssertEquals(cu, 5, 19);
+			testAssertEquals(cu, 5, 20);
+			testAssertEquals(cu, 5, 21);
+			testAssertEquals(cu, 5, 22);
+		} finally {
+			classpathTestProject.delete(true, true, null);
+		}
 	}
 
 	// https://github.com/redhat-developer/vscode-java/issues/2097
