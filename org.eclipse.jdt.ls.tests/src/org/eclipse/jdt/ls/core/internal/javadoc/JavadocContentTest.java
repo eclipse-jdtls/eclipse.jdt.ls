@@ -40,10 +40,22 @@ public class JavadocContentTest extends AbstractProjectsManagerBasedTest {
 
 	private IJavaProject project;
 
+	// All tests only read from "hello"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("eclipse/hello");
-		project = JavaCore.create(WorkspaceHelper.getProject("hello"));
+		project = JavaCore.create(importProjectOnce("eclipse/hello", "hello"));
 	}
 
 	@Override

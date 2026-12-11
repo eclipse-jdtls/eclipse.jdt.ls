@@ -21,9 +21,22 @@ import org.junit.jupiter.api.Test;
 
 public class ResolveSourceMappingHandlerTest extends AbstractProjectsManagerBasedTest {
 
+	// All tests only read from "quickstart-quickstart2"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		org.eclipse.jdt.ls.core.internal.WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("maven/quickstart2");
+		importProjectOnce("maven/quickstart2", "quickstart-quickstart2");
 	}
 
 	@Test
