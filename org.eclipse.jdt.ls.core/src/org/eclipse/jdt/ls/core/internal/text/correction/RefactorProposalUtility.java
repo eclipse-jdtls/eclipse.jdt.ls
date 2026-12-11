@@ -104,6 +104,7 @@ import org.eclipse.ltk.core.refactoring.CreateChangeOperation;
 import org.eclipse.ltk.core.refactoring.NullChange;
 import org.eclipse.ltk.core.refactoring.Refactoring;
 import org.eclipse.ltk.core.refactoring.RefactoringStatus;
+import org.eclipse.ltk.core.refactoring.TextEditBasedChangeGroup;
 
 public class RefactorProposalUtility {
 	public static final String APPLY_REFACTORING_COMMAND_ID = "java.action.applyRefactoringCommand";
@@ -445,13 +446,16 @@ public class RefactorProposalUtility {
 		if (!(change instanceof DynamicValidationRefactoringChange dynamicChange)) {
 			return false;
 		}
-		int changeGroups = 0;
+		List<TextEditBasedChangeGroup> changeGroups = new ArrayList<>();
 		for (Change child : dynamicChange.getChildren()) {
 			if (child instanceof CompilationUnitChange cuChange) {
-				changeGroups += cuChange.getChangeGroups().length;
+				changeGroups.addAll(Arrays.asList(cuChange.getChangeGroups()));
 			}
 		}
-		return changeGroups <= 1;
+		// A deleted declaration with no call sites produces exactly one change group: the
+		// declaration's own removal, named InlineMethodRefactoring_edit_delete. Any other single
+		// group (e.g. a single call site's inline edit) must not be mistaken for "no call sites".
+		return changeGroups.size() == 1 && RefactoringCoreMessages.InlineMethodRefactoring_edit_delete.equals(changeGroups.get(0).getName());
 	}
 
 	public static List<ProposalKindWrapper> getExtractVariableProposals(CodeActionParams params, IInvocationContext context, boolean problemsAtLocation, boolean inferSelectionSupport) throws CoreException {
