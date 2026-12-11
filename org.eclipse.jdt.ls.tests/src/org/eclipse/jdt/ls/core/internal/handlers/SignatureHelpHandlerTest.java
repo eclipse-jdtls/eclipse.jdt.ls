@@ -73,10 +73,41 @@ public class SignatureHelpHandlerTest extends AbstractCompilationUnitBasedTest {
 
 	private IPackageFragmentRoot sourceFolder;
 
+	// Files that ship with the "hello" fixture's test1 package; anything else found there after a
+	// test is something that test created and must be cleared so the next test sees a pristine
+	// package without reimporting (and rebuilding) the whole project. See issue #3621.
+	private static final java.util.Set<String> PRISTINE_TEST1_FILES = java.util.Set.of("A.java", "B.java", "SignatureHelp.java", "TaskMarkerTest.java", "Varargs.java", "SignatureHelp2097.java");
+
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
+	@org.junit.jupiter.api.AfterEach
+	public void clearTest1Additions() throws Exception {
+		IPackageFragment pack1 = sourceFolder.getPackageFragment("test1");
+		if (pack1 != null && pack1.exists()) {
+			for (ICompilationUnit unit : pack1.getCompilationUnits()) {
+				if (!PRISTINE_TEST1_FILES.contains(unit.getElementName())) {
+					unit.getResource().delete(true, null);
+				}
+			}
+		}
+	}
+
 	@Override
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("eclipse/hello");
+		IProject existing = WorkspaceHelper.getProject("hello");
+		if (existing == null || !existing.exists()) {
+			importProjects("eclipse/hello");
+		}
 		project = WorkspaceHelper.getProject("hello");
 		IJavaProject javaProject = JavaCore.create(project);
 		sourceFolder = javaProject.getPackageFragmentRoot(javaProject.getProject().getFolder("src"));
