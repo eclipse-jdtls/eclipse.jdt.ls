@@ -53,11 +53,22 @@ public class ReferencesHandlerTest extends AbstractProjectsManagerBasedTest{
 	private ReferencesHandler handler;
 	private IProject project;
 
+	// All tests only read from "hello"/"reference"; import them once and reuse instead of
+	// reimporting/deleting them before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProjects() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
 
 	@BeforeEach
 	public void setup() throws Exception{
-		importProjects("eclipse/hello");
-		project = WorkspaceHelper.getProject("hello");
+		project = importProjectOnce("eclipse/hello", "hello");
 		preferenceManager = mock(PreferenceManager.class);
 		when(preferenceManager.getPreferences()).thenReturn(preferences);
 		handler = new ReferencesHandler(preferenceManager);
@@ -123,8 +134,7 @@ public class ReferencesHandlerTest extends AbstractProjectsManagerBasedTest{
 	@Test
 	public void testEnumInClassFile() throws Exception {
 		when(preferenceManager.isClientSupportsClassFileContent()).thenReturn(true);
-		importProjects("eclipse/reference");
-		IProject referenceProject = WorkspaceHelper.getProject("reference");
+		IProject referenceProject = importProjectOnce("eclipse/reference", "reference");
 		IJavaProject javaProject = JavaCore.create(referenceProject);
 		IType element = javaProject.findType("org.sample.Foo");
 		IClassFile cf = (IClassFile) element.getAncestor(IJavaElement.CLASS_FILE);
@@ -147,8 +157,7 @@ public class ReferencesHandlerTest extends AbstractProjectsManagerBasedTest{
 	@Test
 	public void testProjectOnlySearchScope() throws Exception {
 		when(preferenceManager.isClientSupportsClassFileContent()).thenReturn(true);
-		importProjects("eclipse/reference");
-		IProject referenceProject = WorkspaceHelper.getProject("reference");
+		IProject referenceProject = importProjectOnce("eclipse/reference", "reference");
 		IJavaProject referenceJavaProject = JavaCore.create(referenceProject);
 		IType element = referenceJavaProject.findType("org.sample.Foo");
 		IClassFile cf = (IClassFile) element.getAncestor(IJavaElement.CLASS_FILE);
@@ -183,8 +192,7 @@ public class ReferencesHandlerTest extends AbstractProjectsManagerBasedTest{
 	@Test
 	public void testPotentialMatch() throws Exception {
 		when(preferenceManager.isClientSupportsClassFileContent()).thenReturn(true);
-		importProjects("eclipse/reference");
-		IProject referenceProject = WorkspaceHelper.getProject("reference");
+		IProject referenceProject = importProjectOnce("eclipse/reference", "reference");
 		URI uri = referenceProject.getFile("src/org/reference/User.java").getRawLocationURI();
 		String fileURI = ResourceUtils.fixURI(uri);
 		ReferenceParams param = new ReferenceParams();
@@ -198,8 +206,7 @@ public class ReferencesHandlerTest extends AbstractProjectsManagerBasedTest{
 	// https://github.com/eclipse/eclipse.jdt.ls/issues/2148
 	@Test
 	public void testDeclarationInReferences() throws Exception {
-		importProjects("eclipse/reference");
-		IProject referenceProject = WorkspaceHelper.getProject("reference");
+		IProject referenceProject = importProjectOnce("eclipse/reference", "reference");
 		URI uri = referenceProject.getFile("src/org/reference/Main.java").getRawLocationURI();
 		String fileURI = ResourceUtils.fixURI(uri);
 		ReferenceParams param = new ReferenceParams();
