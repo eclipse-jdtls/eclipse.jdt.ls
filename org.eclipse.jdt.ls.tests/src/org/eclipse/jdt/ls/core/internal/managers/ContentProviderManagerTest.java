@@ -64,11 +64,24 @@ public class ContentProviderManagerTest extends AbstractProjectsManagerBasedTest
 	@AfterAll
 	public static void cleanUpOnce() throws Exception {
 		System.setProperty("jdt.ls.debug", Boolean.toString(existingDebugFlag));
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
+	// All tests only read from "foo.bar-salut" (and one also imports its own separate "reference"
+	// project); import it once and reuse it instead of reimporting/deleting it (a real Maven
+	// resolution) before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
 	}
 
 	@BeforeEach
 	public void createURIs() throws Exception {
-		importProjects("maven/salut");
+		IProject existing = WorkspaceHelper.getProject("foo.bar-salut");
+		if (existing == null || !existing.exists()) {
+			importProjects("maven/salut");
+		}
 		project = WorkspaceHelper.getProject("foo.bar-salut");
 		sourcelessURI = JDTUtils.toURI(ClassFileUtil.getURI(project, "java.math.BigDecimal"));
 		sourcelessClassFile = JDTUtils.resolveClassFile(sourcelessURI);
