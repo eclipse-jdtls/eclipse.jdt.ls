@@ -327,29 +327,55 @@ public abstract class AbstractProjectsManagerBasedTest {
 		} catch (Exception e) {
 			JavaLanguageServerPlugin.logException(e);
 		}
-		WorkspaceHelper.deleteAllProjects();
-		try {
-			waitForBackgroundJobs();
-		} catch (Exception e) {
-			JavaLanguageServerPlugin.logException(e);
-		}
-		File workspaceDir = new File("target", "workingProjects");
-		try {
-			// https://github.com/eclipse/eclipse.jdt.ls/issues/996
-			FileUtils.forceDelete(workspaceDir);
-		} catch (IOException e) {
-			JavaLanguageServerPlugin.logException(e);
-			workspaceDir.deleteOnExit();
-		}
-		assertFalse(workspaceDir.exists());
-		try {
-			waitForBackgroundJobs();
-		} catch (Exception e) {
-			JavaLanguageServerPlugin.logException(e);
+		if (!reuseProjectsAcrossTests()) {
+			WorkspaceHelper.deleteAllProjects();
+			try {
+				waitForBackgroundJobs();
+			} catch (Exception e) {
+				JavaLanguageServerPlugin.logException(e);
+			}
+			File workspaceDir = new File("target", "workingProjects");
+			try {
+				// https://github.com/eclipse/eclipse.jdt.ls/issues/996
+				FileUtils.forceDelete(workspaceDir);
+			} catch (IOException e) {
+				JavaLanguageServerPlugin.logException(e);
+				workspaceDir.deleteOnExit();
+			}
+			assertFalse(workspaceDir.exists());
+			try {
+				waitForBackgroundJobs();
+			} catch (Exception e) {
+				JavaLanguageServerPlugin.logException(e);
+			}
 		}
 		ResourcesPlugin.getWorkspace().save(true/*full save*/, null/*no progress*/);
 		CoreASTProvider.getInstance().disposeAST();
 		System.clearProperty(GENERATES_METADATA_FILES_AT_PROJECT_ROOT);
+	}
+
+	/**
+	 * Lets a subclass keep its imported project(s) and the on-disk working copy alive across test
+	 * methods in the same class, instead of reimporting from scratch before every test. Safe for
+	 * tests that treat the imported project as read-only, or that clean up whatever they added to
+	 * it themselves (e.g. an {@code @AfterEach} deleting the file(s) a test created). The subclass
+	 * is also responsible for a final cleanup (e.g. an {@code @AfterAll}) once its tests are done.
+	 */
+	protected boolean reuseProjectsAcrossTests() {
+		return false;
+	}
+
+	/**
+	 * Imports {@code fixturePath} only if {@code projectName} isn't already present, letting a
+	 * {@link #reuseProjectsAcrossTests()} subclass skip reimporting at an individual per-test
+	 * import call site without repeating the same existence check inline. See issue #3621.
+	 */
+	protected IProject importProjectOnce(String fixturePath, String projectName) throws Exception {
+		IProject existing = WorkspaceHelper.getProject(projectName);
+		if (existing == null || !existing.exists()) {
+			importProjects(fixturePath);
+		}
+		return WorkspaceHelper.getProject(projectName);
 	}
 
 	protected void assertIsJavaProject(IProject project) {

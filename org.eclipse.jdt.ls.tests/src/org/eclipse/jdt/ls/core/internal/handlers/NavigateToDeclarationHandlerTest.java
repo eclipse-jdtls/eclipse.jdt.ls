@@ -31,6 +31,21 @@ public class NavigateToDeclarationHandlerTest extends AbstractProjectsManagerBas
 	private NavigateToDeclarationHandler handler;
 	private IProject project;
 
+	// All tests only read from "declaration-test"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@BeforeEach
 	public void setUp() throws Exception {
 		handler = new NavigateToDeclarationHandler(preferenceManager);
@@ -45,8 +60,7 @@ public class NavigateToDeclarationHandlerTest extends AbstractProjectsManagerBas
 
 	@Test
 	public void testGetMethodDeclarationSameFile() throws Exception {
-		importProjects("eclipse/declaration-test");
-		project = WorkspaceHelper.getProject("declaration-test");
+		project = importProjectOnce("eclipse/declaration-test", "declaration-test");
 		String className = "TestSame";
 		int line = 1;
 		int column = 20;
@@ -61,8 +75,7 @@ public class NavigateToDeclarationHandlerTest extends AbstractProjectsManagerBas
 
 	@Test
 	public void testGetMethodDeclaration() throws Exception {
-		importProjects("eclipse/declaration-test");
-		project = WorkspaceHelper.getProject("declaration-test");
+		project = importProjectOnce("eclipse/declaration-test", "declaration-test");
 		String className = "Car";
 		int line = 4;
 		int column = 23;
@@ -78,8 +91,7 @@ public class NavigateToDeclarationHandlerTest extends AbstractProjectsManagerBas
 
 	@Test
 	public void testGetFieldDeclaration() throws Exception {
-		importProjects("eclipse/declaration-test");
-		project = WorkspaceHelper.getProject("declaration-test");
+		project = importProjectOnce("eclipse/declaration-test", "declaration-test");
 		String className = "Car";
 		int line = 3;
 		int column = 15;
@@ -92,8 +104,7 @@ public class NavigateToDeclarationHandlerTest extends AbstractProjectsManagerBas
 
 	@Test
 	public void testCustomPackage() throws Exception {
-		importProjects("eclipse/declaration-test");
-		project = WorkspaceHelper.getProject("declaration-test");
+		project = importProjectOnce("eclipse/declaration-test", "declaration-test");
 		String className = "PackageTwo.Foo2";
 		int line = 9;
 		int column = 14;

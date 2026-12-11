@@ -44,10 +44,24 @@ import org.junit.jupiter.api.Test;
  */
 public class JshFormattingTest extends AbstractProjectsManagerBasedTest {
 
+	// All tests only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@Test
 	public void testOnTypeFormattingNoOpsForJshFile() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/OnTypeFormatting.jsh";
 
 		String content = "void myMethod() {\n";
@@ -65,8 +79,7 @@ public class JshFormattingTest extends AbstractProjectsManagerBasedTest {
 
 	@Test
 	public void testDocumentFormattingNoOpsForJshFile() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/DocumentFormatting.jsh";
 
 		String content = "int   x=1;\n";
@@ -84,8 +97,7 @@ public class JshFormattingTest extends AbstractProjectsManagerBasedTest {
 
 	@Test
 	public void testRangeFormattingNoOpsForJshFile() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/RangeFormatting.jsh";
 
 		String content = "int   x=1;\n";

@@ -57,10 +57,25 @@ public class CleanUpsTest extends AbstractMavenBasedTest {
 	private IProject project;
 	private IPackageFragment pack1;
 
+	// All tests only read from "test-quickstart" and @AfterEach deletes the "test1" package each
+	// test creates; import the project once and reuse it instead of reimporting/deleting it before
+	// and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		File workspaceDir = new File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("maven/quickstart");
-		project = WorkspaceHelper.getProject("test-quickstart");
+		project = importProjectOnce("maven/quickstart", "test-quickstart");
 		javaProject = JavaCore.create(project);
 
 		Hashtable<String, String> options = TestOptions.getDefaultOptions();

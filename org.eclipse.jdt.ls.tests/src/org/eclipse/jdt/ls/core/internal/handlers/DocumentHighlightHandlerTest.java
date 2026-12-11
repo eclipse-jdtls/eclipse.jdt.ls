@@ -36,10 +36,24 @@ public class DocumentHighlightHandlerTest extends AbstractProjectsManagerBasedTe
 
 	private IProject project;
 
+	// All tests only read from "hello"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("eclipse/hello");
-		project = WorkspaceHelper.getProject("hello");
+		project = importProjectOnce("eclipse/hello", "hello");
 	}
 
 	@Test

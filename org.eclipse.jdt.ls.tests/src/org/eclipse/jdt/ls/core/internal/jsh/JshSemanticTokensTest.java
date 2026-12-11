@@ -31,6 +31,21 @@ import org.junit.jupiter.api.Test;
 
 public class JshSemanticTokensTest extends AbstractProjectsManagerBasedTest {
 
+	// All tests only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	/**
 	 * Regression test: semantic tokens used to be returned straight from the synthetic wrapped
 	 * source's AST with no translation at all - every token's position was wrong relative to the
@@ -42,8 +57,7 @@ public class JshSemanticTokensTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testSemanticTokensLandWithinOriginalDocumentBounds() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/SemanticTokens.jsh";
 
 		String content = "import org.apache.commons.lang3.StringUtils;\n"
@@ -93,8 +107,7 @@ public class JshSemanticTokensTest extends AbstractProjectsManagerBasedTest {
 	 */
 	@Test
 	public void testTokenAtEofBoundaryIsNotKeptIfItExtendsPastTheDocument() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/EofBoundary.jsh";
 
 		String content = "import java.util.List;";
