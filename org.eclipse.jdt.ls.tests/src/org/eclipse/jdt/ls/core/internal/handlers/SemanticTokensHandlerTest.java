@@ -51,9 +51,25 @@ public class SemanticTokensHandlerTest extends AbstractProjectsManagerBasedTest 
 	private String classFileUri = "jdt://contents/foo.jar/foo/bar.class?%3Dorg.example-semantic-tokens%2Ffoo.jar%3Cfoo%28bar.class";
 	private String moduleInfoUri;
 
+	// All tests only read from "org.example-semantic-tokens"; import it once and reuse it instead
+	// of reimporting/deleting it (a real Maven resolution) before and after every test. See #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("maven/semantic-tokens");
+		org.eclipse.core.resources.IProject existing = WorkspaceHelper.getProject("org.example-semantic-tokens");
+		if (existing == null || !existing.exists()) {
+			importProjects("maven/semantic-tokens");
+		}
 		semanticTokensProject = JavaCore.create(WorkspaceHelper.getProject("org.example-semantic-tokens"));
 		setOptions();
 
