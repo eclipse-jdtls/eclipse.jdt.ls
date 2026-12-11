@@ -18,9 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.net.URI;
 import java.util.List;
 
+import org.apache.commons.io.FileUtils;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.jdt.ls.core.internal.JDTUtils;
 import org.eclipse.jdt.ls.core.internal.ResourceUtils;
@@ -33,6 +35,7 @@ import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.TextDocumentPositionParams;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -44,10 +47,25 @@ public class ImplementationsHandlerTest extends AbstractProjectsManagerBasedTest
 	private ImplementationsHandler handler;
 	private IProject project;
 
+	// All tests here only read from "hello"; import it once and reuse it instead of
+	// reimporting/deleting it before and after every single test method. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		FileUtils.deleteQuietly(new File("target", "workingProjects"));
+	}
 
 	@BeforeEach
 	public void setup() throws Exception{
-		importProjects("eclipse/hello");
+		IProject existing = WorkspaceHelper.getProject("hello");
+		if (existing == null || !existing.exists()) {
+			importProjects("eclipse/hello");
+		}
 		project = WorkspaceHelper.getProject("hello");
 		preferenceManager = mock(PreferenceManager.class);
 		when(preferenceManager.getPreferences()).thenReturn(new Preferences());
