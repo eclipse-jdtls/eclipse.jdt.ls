@@ -50,7 +50,9 @@ public class JavadocContentTest extends AbstractProjectsManagerBasedTest {
 	@org.junit.jupiter.api.AfterAll
 	public static void tearDownSharedProject() throws Exception {
 		WorkspaceHelper.deleteAllProjects();
-		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	@BeforeEach

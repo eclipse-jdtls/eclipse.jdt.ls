@@ -69,7 +69,9 @@ public class JavaSettingsTest extends AbstractCompilationUnitBasedTest {
 	@org.junit.jupiter.api.AfterAll
 	public static void tearDownSharedProject() throws Exception {
 		org.eclipse.jdt.ls.core.internal.WorkspaceHelper.deleteAllProjects();
-		org.apache.commons.io.FileUtils.deleteQuietly(new File("target", "workingProjects"));
+		File workspaceDir = new File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	@BeforeEach

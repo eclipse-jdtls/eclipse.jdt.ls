@@ -31,7 +31,9 @@ public class ResolveSourceMappingHandlerTest extends AbstractProjectsManagerBase
 	@org.junit.jupiter.api.AfterAll
 	public static void tearDownSharedProject() throws Exception {
 		org.eclipse.jdt.ls.core.internal.WorkspaceHelper.deleteAllProjects();
-		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	@BeforeEach

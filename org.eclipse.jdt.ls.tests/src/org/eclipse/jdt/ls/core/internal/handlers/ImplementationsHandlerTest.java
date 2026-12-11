@@ -57,7 +57,9 @@ public class ImplementationsHandlerTest extends AbstractProjectsManagerBasedTest
 	@AfterAll
 	public static void tearDownSharedProject() throws Exception {
 		WorkspaceHelper.deleteAllProjects();
-		FileUtils.deleteQuietly(new File("target", "workingProjects"));
+		File workspaceDir = new File("target", "workingProjects");
+		FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	@BeforeEach

@@ -65,7 +65,9 @@ public class ContentProviderManagerTest extends AbstractProjectsManagerBasedTest
 	public static void cleanUpOnce() throws Exception {
 		System.setProperty("jdt.ls.debug", Boolean.toString(existingDebugFlag));
 		WorkspaceHelper.deleteAllProjects();
-		org.apache.commons.io.FileUtils.deleteQuietly(new java.io.File("target", "workingProjects"));
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
 	}
 
 	// All tests only read from "foo.bar-salut" (and one also imports its own separate "reference"
