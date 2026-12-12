@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.management.ManagementFactory;
 import java.util.List;
 
 import org.eclipse.core.resources.IFile;
@@ -59,11 +60,11 @@ public class LombokReferencesHandlerTest extends AbstractProjectsManagerBasedTes
 		preferences.setImportMavenEnabled(true);
 		importProjects("maven/mavenlombok-fluent");
 		IProject project = WorkspaceHelper.getProject("org.sample-mavenlombok-fluent");
-		List<IMarker> markers = ResourceUtils.getErrorMarkers(project);
-		if (!markers.isEmpty()) {
-			// there isn't the lombok agent
+		if (!isLombokAgentLoaded()) {
 			return;
 		}
+		List<IMarker> markers = ResourceUtils.getErrorMarkers(project);
+		assertTrue(markers.isEmpty(), "Project has unexpected errors: " + markers);
 		IFile file = project.getFile("src/main/java/org/sample/FluentTest.java");
 		assertTrue(file.exists());
 		String fileURI = ResourceUtils.fixURI(file.getRawLocationURI());
@@ -82,5 +83,10 @@ public class LombokReferencesHandlerTest extends AbstractProjectsManagerBasedTes
 		} finally {
 			preferenceManager.getPreferences().setIncludeAccessors(includeAccessors);
 		}
+	}
+
+	private static boolean isLombokAgentLoaded() {
+		return ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
+			.anyMatch(arg -> arg.startsWith("-javaagent:") && arg.contains("lombok"));
 	}
 }

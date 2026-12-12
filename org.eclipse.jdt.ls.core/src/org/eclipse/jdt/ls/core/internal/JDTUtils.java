@@ -2192,6 +2192,81 @@ public final class JDTUtils {
 		return locations;
 	}
 
+	public static List<Location> searchDecompiledSources(IClassFile classFile, String searchName, IProgressMonitor monitor) throws JavaModelException {
+		PreferenceManager preferencesManager = JavaLanguageServerPlugin.getPreferencesManager();
+		if (preferencesManager == null || !preferencesManager.isClientSupportsClassFileContent() || !preferencesManager.getPreferences().isIncludeDecompiledSources()) {
+			return Collections.emptyList();
+		}
+		ContentProviderManager contentProvider = JavaLanguageServerPlugin.getContentProviderManager();
+		String contents;
+		try {
+			contents = contentProvider.getSource(classFile, new NullProgressMonitor());
+		} catch (Exception e) {
+			JavaLanguageServerPlugin.logException(e.getMessage(), e);
+			return Collections.emptyList();
+		}
+		if (monitor != null && monitor.isCanceled()) {
+			return Collections.emptyList();
+		}
+		List<Location> locations = new ArrayList<>();
+		if (contents != null && !contents.isBlank()) {
+			ICompilationUnit workingCopy = getWorkingCopy(classFile, contents, monitor);
+			try {
+				final ASTParser parser = ASTParser.newParser(IASTSharedValues.SHARED_AST_LEVEL);
+				parser.setResolveBindings(true);
+				parser.setKind(ASTParser.K_COMPILATION_UNIT);
+				parser.setStatementsRecovery(false);
+				parser.setBindingsRecovery(false);
+				parser.setSource(workingCopy);
+				parser.setIgnoreMethodBodies(false);
+				CompilationUnit unit = (CompilationUnit) parser.createAST(monitor);
+				if (monitor != null && monitor.isCanceled()) {
+					return Collections.emptyList();
+				}
+				SimpleName[] found = new SimpleName[1];
+				unit.accept(new ASTVisitor() {
+					@Override
+					public boolean visit(SimpleName node) {
+						if (found[0] == null && node.getIdentifier().equals(searchName)) {
+							ASTNode parent = node.getParent();
+							if (parent instanceof MethodInvocation mi && mi.getName() == node) {
+								found[0] = node;
+							}
+						}
+						return found[0] == null;
+					}
+				});
+				if (found[0] != null) {
+					OccurrencesFinder finder = new OccurrencesFinder();
+					finder.initialize(unit, found[0]);
+					OccurrenceLocation[] occurrences = finder.getOccurrences();
+					if (occurrences != null) {
+						String uriString = toUri(classFile);
+						IDocument document = new Document(contents);
+						for (OccurrenceLocation occurrence : occurrences) {
+							int offset = occurrence.getOffset();
+							int length = occurrence.getLength();
+							Range range;
+							if (offset >= 0 && length > 0 && offset + length <= contents.length()) {
+								int[] start = JsonRpcHelpers.toLine(document, offset);
+								int[] end = JsonRpcHelpers.toLine(document, offset + length);
+								range = new Range(new Position(start[0], start[1]), new Position(end[0], end[1]));
+							} else {
+								range = new Range();
+							}
+							locations.add(new Location(uriString, range));
+						}
+					}
+				}
+			} finally {
+				if (workingCopy != null) {
+					workingCopy.discardWorkingCopy();
+				}
+			}
+		}
+		return locations;
+	}
+
 	public static ICompilationUnit getWorkingCopy(IClassFile classFile, String contents, IProgressMonitor monitor) throws JavaModelException {
 		String name = classFile.getElementName().replace(".class", ".java");
 		IPackageFragment fragment = (IPackageFragment) classFile.getAncestor(IJavaElement.PACKAGE_FRAGMENT);

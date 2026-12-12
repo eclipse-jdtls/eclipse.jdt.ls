@@ -197,7 +197,7 @@ public final class ReferencesHandler {
 									locations.add(location);
 								}
 							}
-							List<Location> result = JDTUtils.searchDecompiledSources(element, cf, false, false, monitor);
+							List<Location> result = JDTUtils.searchDecompiledSources(cf, field.getElementName(), monitor);
 							locations.addAll(result);
 						}
 					}
@@ -283,7 +283,7 @@ public final class ReferencesHandler {
 									locations.add(location);
 								}
 							}
-							List<Location> result = JDTUtils.searchDecompiledSources(element, cf, false, false, monitor);
+							List<Location> result = JDTUtils.searchDecompiledSources(cf, elementToSearch.getElementName(), monitor);
 							locations.addAll(result);
 						}
 					}
