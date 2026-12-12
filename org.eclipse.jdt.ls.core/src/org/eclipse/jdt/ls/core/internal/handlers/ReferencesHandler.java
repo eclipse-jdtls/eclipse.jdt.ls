@@ -14,7 +14,9 @@ package org.eclipse.jdt.ls.core.internal.handlers;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
@@ -173,6 +175,7 @@ public final class ReferencesHandler {
 			return;
 		}
 		SearchEngine engine = new SearchEngine();
+		Set<IClassFile> processedClassFiles = new HashSet<>();
 		engine.search(pattern, new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() }, createSearchScope(declaringType), new SearchRequestor() {
 			@Override
 			public void acceptSearchMatch(SearchMatch match) throws CoreException {
@@ -190,7 +193,7 @@ public final class ReferencesHandler {
 						if (cf != null && cf.getSourceRange() != null) {
 							Location location = JDTUtils.toLocation(cf, match.getOffset(), match.getLength());
 							locations.add(location);
-						} else if (includeDecompiledSources && cf != null) {
+						} else if (includeDecompiledSources && cf != null && processedClassFiles.add(cf)) {
 							if (element instanceof IMember member) {
 								Location location = SearchUtils.searchOtherSources(member);
 								if (location != null) {

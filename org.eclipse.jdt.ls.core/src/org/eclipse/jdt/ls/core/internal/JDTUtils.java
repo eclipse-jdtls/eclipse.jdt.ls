@@ -90,6 +90,7 @@ import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.ConstructorInvocation;
 import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.FieldAccess;
 import org.eclipse.jdt.core.dom.IAnnotationBinding;
 import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMemberValuePairBinding;
@@ -102,6 +103,7 @@ import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.NodeFinder;
 import org.eclipse.jdt.core.dom.PackageDeclaration;
+import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.SuperConstructorInvocation;
@@ -2229,7 +2231,9 @@ public final class JDTUtils {
 					public boolean visit(SimpleName node) {
 						if (found[0] == null && node.getIdentifier().equals(searchName)) {
 							ASTNode parent = node.getParent();
-							if (parent instanceof MethodInvocation mi && mi.getName() == node) {
+							if ((parent instanceof MethodInvocation mi && mi.getName() == node)
+									|| (parent instanceof FieldAccess fa && fa.getName() == node)
+									|| (parent instanceof QualifiedName qn && qn.getName() == node)) {
 								found[0] = node;
 							}
 						}
