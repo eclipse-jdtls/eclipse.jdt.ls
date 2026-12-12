@@ -14,7 +14,9 @@ package org.eclipse.jdt.ls.core.internal.handlers;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
@@ -34,6 +36,7 @@ import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.ITypeRoot;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.IJavaSearchScope;
@@ -126,6 +129,23 @@ public final class ReferencesHandler {
 				if (monitor.isCanceled()) {
 					return Collections.emptyList();
 				}
+				IType declaringType = field.getDeclaringType();
+				if (declaringType != null) {
+					String fieldName = field.getElementName();
+					boolean hasFluentAccessor = false;
+					for (IMethod method : declaringType.getMethods()) {
+						if (method.getElementName().equals(fieldName) && JDTUtils.isGenerated(method)) {
+							hasFluentAccessor = true;
+							break;
+						}
+					}
+					if (hasFluentAccessor) {
+						searchFluentAccessor(declaringType, field, locations, monitor);
+						if (monitor.isCanceled()) {
+							return Collections.emptyList();
+						}
+					}
+				}
 			}
 		} catch (CoreException e) {
 			JavaLanguageServerPlugin.logException("Find references failure ", e);
@@ -133,6 +153,60 @@ public final class ReferencesHandler {
 			JDTUtils.discardClassFileWorkingCopy(typeRoot);
 		}
 		return locations;
+	}
+
+	private void searchFluentAccessor(IType declaringType, IField field, List<Location> locations, IProgressMonitor monitor) throws CoreException, JavaModelException {
+		boolean includeClassFiles = preferenceManager.isClientSupportsClassFileContent();
+		boolean includeDecompiledSources = preferenceManager.getPreferences().isIncludeDecompiledSources();
+		String qualifiedName = declaringType.getFullyQualifiedName() + "." + field.getElementName();
+		int matchRule = SearchPattern.R_EXACT_MATCH | SearchPattern.R_CASE_SENSITIVE;
+		String fieldTypeName = Signature.toString(field.getTypeSignature());
+		SearchPattern getterPattern = SearchPattern.createPattern(qualifiedName + "()", IJavaSearchConstants.METHOD, IJavaSearchConstants.REFERENCES, matchRule);
+		SearchPattern setterPattern = SearchPattern.createPattern(qualifiedName + "(" + fieldTypeName + ")", IJavaSearchConstants.METHOD, IJavaSearchConstants.REFERENCES, matchRule);
+		SearchPattern pattern;
+		if (getterPattern != null && setterPattern != null) {
+			pattern = SearchPattern.createOrPattern(getterPattern, setterPattern);
+		} else if (getterPattern != null) {
+			pattern = getterPattern;
+		} else {
+			pattern = setterPattern;
+		}
+		if (pattern == null) {
+			return;
+		}
+		SearchEngine engine = new SearchEngine();
+		Set<IClassFile> processedClassFiles = new HashSet<>();
+		engine.search(pattern, new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() }, createSearchScope(declaringType), new SearchRequestor() {
+			@Override
+			public void acceptSearchMatch(SearchMatch match) throws CoreException {
+				if (match.getAccuracy() == SearchMatch.A_INACCURATE) {
+					return;
+				}
+				Object o = match.getElement();
+				if (o instanceof IJavaElement element) {
+					ICompilationUnit compilationUnit = (ICompilationUnit) element.getAncestor(IJavaElement.COMPILATION_UNIT);
+					if (compilationUnit != null) {
+						Location location = JDTUtils.toLocation(compilationUnit, match.getOffset(), match.getLength());
+						locations.add(location);
+					} else if (includeClassFiles) {
+						IClassFile cf = (IClassFile) element.getAncestor(IJavaElement.CLASS_FILE);
+						if (cf != null && cf.getSourceRange() != null) {
+							Location location = JDTUtils.toLocation(cf, match.getOffset(), match.getLength());
+							locations.add(location);
+						} else if (includeDecompiledSources && cf != null && processedClassFiles.add(cf)) {
+							if (element instanceof IMember member) {
+								Location location = SearchUtils.searchOtherSources(member);
+								if (location != null) {
+									locations.add(location);
+								}
+							}
+							List<Location> result = JDTUtils.searchDecompiledSources(cf, field.getElementName(), monitor);
+							locations.addAll(result);
+						}
+					}
+				}
+			}
+		}, monitor);
 	}
 
 	private String getBuilderName(IField field) {
@@ -212,7 +286,7 @@ public final class ReferencesHandler {
 									locations.add(location);
 								}
 							}
-							List<Location> result = JDTUtils.searchDecompiledSources(element, cf, false, false, monitor);
+							List<Location> result = JDTUtils.searchDecompiledSources(cf, elementToSearch.getElementName(), monitor);
 							locations.addAll(result);
 						}
 					}
