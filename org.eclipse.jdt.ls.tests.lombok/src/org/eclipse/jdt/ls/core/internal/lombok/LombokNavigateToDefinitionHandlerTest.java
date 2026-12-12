@@ -15,7 +15,6 @@ package org.eclipse.jdt.ls.core.internal.lombok;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
 
@@ -40,9 +39,11 @@ import org.junit.jupiter.api.Test;
  */
 public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManagerBasedTest {
 
+	@SuppressWarnings("restriction")
 	private NavigateToDefinitionHandler handler;
 	private IProject project;
 
+	@SuppressWarnings("restriction")
 	@BeforeEach
 	public void setUp() throws Exception {
 		handler = new NavigateToDefinitionHandler(preferenceManager);
@@ -54,6 +55,7 @@ public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManag
 	}
 
 	// https://github.com/redhat-developer/vscode-java/issues/2805
+	@SuppressWarnings("restriction")
 	@Test
 	public void testLombok() throws Exception {
 		List<IMarker> markers = ResourceUtils.getErrorMarkers(project);
@@ -74,9 +76,10 @@ public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManag
 		assertTrue(locations.get(0).getUri().endsWith("org/sample/Test.java"));
 	}
 
+	@SuppressWarnings("restriction")
 	@Test
 	public void testLombokFluentAccessor() throws Exception {
-		when(preferenceManager.getPreferences().isImportMavenEnabled()).thenReturn(true);
+		preferences.setImportMavenEnabled(true);
 		importProjects("maven/mavenlombok-fluent");
 		IProject fluentProject = WorkspaceHelper.getProject("org.sample-mavenlombok-fluent");
 		Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_BUILD, monitor);

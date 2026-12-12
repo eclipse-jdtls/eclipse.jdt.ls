@@ -15,7 +15,6 @@ package org.eclipse.jdt.ls.core.internal.lombok;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
 
@@ -45,16 +44,19 @@ import org.mockito.quality.Strictness;
 @MockitoSettings(strictness = Strictness.LENIENT)
 public class LombokReferencesHandlerTest extends AbstractProjectsManagerBasedTest {
 
+	@SuppressWarnings("restriction")
 	private ReferencesHandler handler;
 
+	@SuppressWarnings("restriction")
 	@BeforeEach
 	public void setup() throws Exception {
 		handler = new ReferencesHandler(preferenceManager);
 	}
 
+	@SuppressWarnings("restriction")
 	@Test
 	public void testFluentAccessorReferences() throws Exception {
-		when(preferenceManager.getPreferences().isImportMavenEnabled()).thenReturn(true);
+		preferences.setImportMavenEnabled(true);
 		importProjects("maven/mavenlombok-fluent");
 		IProject project = WorkspaceHelper.getProject("org.sample-mavenlombok-fluent");
 		List<IMarker> markers = ResourceUtils.getErrorMarkers(project);
