@@ -34,6 +34,7 @@ import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.ITypeRoot;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.core.search.IJavaSearchScope;
@@ -137,7 +138,7 @@ public final class ReferencesHandler {
 						}
 					}
 					if (hasFluentAccessor) {
-						searchFluentAccessor(declaringType, fieldName, locations, monitor);
+						searchFluentAccessor(declaringType, field, locations, monitor);
 						if (monitor.isCanceled()) {
 							return Collections.emptyList();
 						}
@@ -152,11 +153,22 @@ public final class ReferencesHandler {
 		return locations;
 	}
 
-	private void searchFluentAccessor(IType declaringType, String methodName, List<Location> locations, IProgressMonitor monitor) throws CoreException, JavaModelException {
+	private void searchFluentAccessor(IType declaringType, IField field, List<Location> locations, IProgressMonitor monitor) throws CoreException, JavaModelException {
 		boolean includeClassFiles = preferenceManager.isClientSupportsClassFileContent();
 		boolean includeDecompiledSources = preferenceManager.getPreferences().isIncludeDecompiledSources();
-		String qualifiedName = declaringType.getFullyQualifiedName() + "." + methodName;
-		SearchPattern pattern = SearchPattern.createPattern(qualifiedName, IJavaSearchConstants.METHOD, IJavaSearchConstants.REFERENCES, SearchPattern.R_EXACT_MATCH);
+		String qualifiedName = declaringType.getFullyQualifiedName() + "." + field.getElementName();
+		int matchRule = SearchPattern.R_EXACT_MATCH | SearchPattern.R_CASE_SENSITIVE;
+		String fieldTypeName = Signature.toString(field.getTypeSignature());
+		SearchPattern getterPattern = SearchPattern.createPattern(qualifiedName + "()", IJavaSearchConstants.METHOD, IJavaSearchConstants.REFERENCES, matchRule);
+		SearchPattern setterPattern = SearchPattern.createPattern(qualifiedName + "(" + fieldTypeName + ")", IJavaSearchConstants.METHOD, IJavaSearchConstants.REFERENCES, matchRule);
+		SearchPattern pattern;
+		if (getterPattern != null && setterPattern != null) {
+			pattern = SearchPattern.createOrPattern(getterPattern, setterPattern);
+		} else if (getterPattern != null) {
+			pattern = getterPattern;
+		} else {
+			pattern = setterPattern;
+		}
 		if (pattern == null) {
 			return;
 		}
