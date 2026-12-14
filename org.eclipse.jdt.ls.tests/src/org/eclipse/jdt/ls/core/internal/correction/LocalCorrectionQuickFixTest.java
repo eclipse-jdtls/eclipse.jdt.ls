@@ -24,6 +24,7 @@ import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.internal.corext.util.JavaModelUtil;
 import org.eclipse.jdt.ls.core.internal.JDTUtils;
 import org.eclipse.jdt.ls.core.internal.preferences.ClientPreferences;
 import org.eclipse.lsp4j.Range;
@@ -2148,6 +2149,118 @@ public class LocalCorrectionQuickFixTest extends AbstractQuickFixTest {
 		Expected e1 = new Expected("Remove (including condition)", buf.toString());
 
 		assertCodeActions(cu, e1);
+	}
+
+	@Test
+	public void testRemoveDeadCodeKeepsSwitchLocalUsedInLaterCase() throws Exception {
+		IPackageFragment pack1 = fSourceFolder.createPackageFragment("test1", false, null);
+		StringBuilder buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    public String foo(int x) {\n");
+		buf.append("        String result = \"\";\n");
+		buf.append("        switch (x) {\n");
+		buf.append("        case 1:\n");
+		buf.append("            if (true)\n");
+		buf.append("                break;\n");
+		buf.append("            int i = 1, j = 2;\n");
+		buf.append("        default:\n");
+		buf.append("            i = 2;\n");
+		buf.append("            result += i;\n");
+		buf.append("        }\n");
+		buf.append("        return result;\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
+
+		buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    public String foo(int x) {\n");
+		buf.append("        String result = \"\";\n");
+		buf.append("        switch (x) {\n");
+		buf.append("        case 1:\n");
+		buf.append("            int i;\n");
+		buf.append("            break;\n");
+		buf.append("        default:\n");
+		buf.append("            i = 2;\n");
+		buf.append("            result += i;\n");
+		buf.append("        }\n");
+		buf.append("        return result;\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+		Expected e1 = new Expected("Remove (including condition)", buf.toString());
+
+		assertCodeActions(cu, e1);
+	}
+
+	@Test
+	public void testRemoveDeadCodeKeepsSwitchVarLocalUsedInLaterCase() throws Exception {
+		Map<String, String> options = fJProject1.getOptions(false);
+		JavaModelUtil.setComplianceOptions(options, JavaCore.VERSION_10);
+		fJProject1.setOptions(options);
+
+		IPackageFragment pack1 = fSourceFolder.createPackageFragment("test1", false, null);
+		StringBuilder buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    public String foo(int x) {\n");
+		buf.append("        switch (x) {\n");
+		buf.append("        case 1:\n");
+		buf.append("            if (true)\n");
+		buf.append("                return null;\n");
+		buf.append("            var s = \"a\";\n");
+		buf.append("            int unused = 0;\n");
+		buf.append("        default:\n");
+		buf.append("            s = \"b\";\n");
+		buf.append("            return s;\n");
+		buf.append("        }\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
+
+		buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    public String foo(int x) {\n");
+		buf.append("        switch (x) {\n");
+		buf.append("        case 1:\n");
+		buf.append("            String s;\n");
+		buf.append("            return null;\n");
+		buf.append("        default:\n");
+		buf.append("            s = \"b\";\n");
+		buf.append("            return s;\n");
+		buf.append("        }\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+		Expected e1 = new Expected("Remove (including condition)", buf.toString());
+
+		assertCodeActions(cu, e1);
+	}
+
+	@Test
+	public void testRemoveDeadCodeSwitchLocalHidingFieldInJump() throws Exception {
+		IPackageFragment pack1 = fSourceFolder.createPackageFragment("test1", false, null);
+		StringBuilder buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    int i;\n");
+		buf.append("    public void foo(int x) {\n");
+		buf.append("        switch (x) {\n");
+		buf.append("        case 1:\n");
+		buf.append("            if (true) {\n");
+		buf.append("                i = 1;\n");
+		buf.append("                break;\n");
+		buf.append("            }\n");
+		buf.append("            int i = 2;\n");
+		buf.append("        default:\n");
+		buf.append("            i = 3;\n");
+		buf.append("        }\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
+
+		assertCodeActionNotExists(cu, "Remove (including condition)");
 	}
 
 	@Test

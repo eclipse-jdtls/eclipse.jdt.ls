@@ -76,6 +76,8 @@ import org.eclipse.jdt.core.dom.SwitchStatement;
 import org.eclipse.jdt.core.dom.ThrowStatement;
 import org.eclipse.jdt.core.dom.Type;
 import org.eclipse.jdt.core.dom.TypeDeclaration;
+import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
 import org.eclipse.jdt.core.dom.WhileStatement;
 import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ImportRewrite;
@@ -93,6 +95,7 @@ import org.eclipse.jdt.internal.corext.codemanipulation.StubUtility2Core;
 import org.eclipse.jdt.internal.corext.dom.ASTNodes;
 import org.eclipse.jdt.internal.corext.dom.Bindings;
 import org.eclipse.jdt.internal.corext.dom.BodyDeclarationRewrite;
+import org.eclipse.jdt.internal.corext.dom.LinkedNodeFinder;
 import org.eclipse.jdt.internal.corext.fix.CleanUpConstants;
 import org.eclipse.jdt.internal.corext.fix.CodeStyleFixCore;
 import org.eclipse.jdt.internal.corext.fix.IProposableFix;
@@ -356,20 +359,93 @@ public class LocalCorrectionsSubProcessor extends LocalCorrectionsBaseSubProcess
 				}
 			}
 
+			ASTRewriteCorrectionProposalCore proposal = new ASTRewriteCorrectionProposalCore(label, context.getCompilationUnit(), rewrite, 10);
 			for (int i = idx; i < statements.size(); i++) {
 				ASTNode statement = statements.get(i);
 				if (statement instanceof SwitchCase) {
+					if (!keepSwitchLocalsUsedInLaterCases(root, proposal, rewrite, statements, idx, i)) {
+						return;
+					}
 					break; // stop at case *: and default:
 				}
 				rewrite.remove(statement, null);
 			}
 
-			addRemoveProposal(context, rewrite, label, proposals);
+			proposals.add(CodeActionHandler.wrap(proposal, CodeActionKind.QuickFix));
 
 		} else {
 			// no special case, just remove the node:
 			addRemoveProposal(context, selectedNode, proposals);
 		}
+	}
+
+	/**
+	 * A local declared in a switch block stays in scope in the case groups that
+	 * follow. Keep the declarations still used there, without their
+	 * initializers, in front of the statement that ends the removed branch.
+	 * Returns false if that statement already uses one of their names.
+	 */
+	@SuppressWarnings("unchecked")
+	private static boolean keepSwitchLocalsUsedInLaterCases(CompilationUnit root, ASTRewriteCorrectionProposalCore proposal, ASTRewrite rewrite, List<Statement> statements, int start, int end) {
+		List<Statement> laterCases = statements.subList(end, statements.size());
+		Statement anchor = start > 0 && !(statements.get(start - 1) instanceof SwitchCase) ? statements.get(start - 1) : statements.get(start);
+		ListRewrite listRewrite = rewrite.getListRewrite(anchor.getParent(), (ChildListPropertyDescriptor) anchor.getLocationInParent());
+		AST ast = rewrite.getAST();
+		for (Statement statement : statements.subList(start, end)) {
+			if (!(statement instanceof VariableDeclarationStatement declaration)) {
+				continue;
+			}
+			VariableDeclarationStatement kept = null;
+			for (VariableDeclarationFragment fragment : (List<VariableDeclarationFragment>) declaration.fragments()) {
+				IVariableBinding binding = fragment.resolveBinding();
+				if (binding == null || laterCases.stream().noneMatch(s -> LinkedNodeFinder.findByBinding(s, binding).length > 0)) {
+					continue;
+				}
+				if (anchor != statements.get(start) && usesName(anchor, binding.getName())) {
+					return false;
+				}
+				VariableDeclarationFragment newFragment = ast.newVariableDeclarationFragment();
+				newFragment.setName(ast.newSimpleName(fragment.getName().getIdentifier()));
+				newFragment.extraDimensions().addAll(ASTNode.copySubtrees(ast, fragment.extraDimensions()));
+				if (kept == null) {
+					kept = ast.newVariableDeclarationStatement(newFragment);
+					kept.modifiers().addAll(ASTNode.copySubtrees(ast, declaration.modifiers()));
+					kept.setType(getTypeWithoutInitializer(root, proposal, declaration, binding));
+				} else {
+					kept.fragments().add(newFragment);
+				}
+			}
+			if (kept != null) {
+				listRewrite.insertBefore(kept, anchor, null);
+			}
+		}
+		return true;
+	}
+
+	private static boolean usesName(ASTNode node, String identifier) {
+		boolean[] found = new boolean[1];
+		node.accept(new ASTVisitor() {
+			@Override
+			public boolean visit(SimpleName name) {
+				found[0] |= identifier.equals(name.getIdentifier());
+				return false;
+			}
+		});
+		return found[0];
+	}
+
+	private static Type getTypeWithoutInitializer(CompilationUnit root, ASTRewriteCorrectionProposalCore proposal, VariableDeclarationStatement declaration, IVariableBinding binding) {
+		AST ast = root.getAST();
+		if (!declaration.getType().isVar()) {
+			return (Type) ASTNode.copySubtree(ast, declaration.getType());
+		}
+		// 'var' cannot be used without an initializer
+		ImportRewrite imports = proposal.getImportRewrite();
+		if (imports == null) {
+			imports = proposal.createImportRewrite(root);
+		}
+		ITypeBinding type = Bindings.normalizeForDeclarationUse(binding.getType(), ast);
+		return imports.addImport(type, ast, new ContextSensitiveImportRewriteContext(declaration, imports), TypeLocation.LOCAL_VARIABLE);
 	}
 
 	private static void addRemoveProposal(IInvocationContext context, ASTNode selectedNode, Collection<ProposalKindWrapper> proposals) {
