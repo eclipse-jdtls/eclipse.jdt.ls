@@ -33,10 +33,13 @@ import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.TextDocumentPositionParams;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
  * See {@link JavaLombokTestPlugin} for notes on running these tests.
  */
+@ExtendWith(MockitoExtension.class)
 public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManagerBasedTest {
 
 	private NavigateToDefinitionHandler handler;
