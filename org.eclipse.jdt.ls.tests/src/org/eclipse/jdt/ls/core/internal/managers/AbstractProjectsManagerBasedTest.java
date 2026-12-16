@@ -33,13 +33,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 import org.apache.commons.io.FileUtils;
@@ -121,20 +122,14 @@ public abstract class AbstractProjectsManagerBasedTest {
 
 	protected SimpleLogListener logListener;
 
-	protected Map<String, List<Object>> clientRequests = new HashMap<>();
+	protected Map<String, List<Object>> clientRequests = new ConcurrentHashMap<>();
 
 	protected JavaLanguageClient client = (JavaLanguageClient) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[] { JavaLanguageClient.class }, new InvocationHandler() {
 
 		@Override
 		public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-			if (args.length == 1) {
-				String name = method.getName();
-				List<Object> params = clientRequests.get(name);
-				if (params == null) {
-					params = new ArrayList<>();
-					clientRequests.put(name, params);
-				}
-				params.add(args[0]);
+			if (args != null && args.length == 1) {
+				clientRequests.computeIfAbsent(method.getName(), k -> new CopyOnWriteArrayList<>()).add(args[0]);
 			}
 			return null;
 		}
