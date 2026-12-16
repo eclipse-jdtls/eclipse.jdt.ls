@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.management.ManagementFactory;
 import java.util.List;
 
 import org.eclipse.core.resources.IMarker;
@@ -42,9 +43,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManagerBasedTest {
 
+	@SuppressWarnings("restriction")
 	private NavigateToDefinitionHandler handler;
 	private IProject project;
 
+	@SuppressWarnings("restriction")
 	@BeforeEach
 	public void setUp() throws Exception {
 		handler = new NavigateToDefinitionHandler(preferenceManager);
@@ -56,6 +59,7 @@ public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManag
 	}
 
 	// https://github.com/redhat-developer/vscode-java/issues/2805
+	@SuppressWarnings("restriction")
 	@Test
 	public void testLombok() throws Exception {
 		List<IMarker> markers = ResourceUtils.getErrorMarkers(project);
@@ -74,6 +78,39 @@ public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManag
 		assertEquals(23, locations.get(0).getRange().getEnd().getCharacter());
 		assertNotNull(locations.get(0).getUri());
 		assertTrue(locations.get(0).getUri().endsWith("org/sample/Test.java"));
+	}
+
+	@SuppressWarnings("restriction")
+	@Test
+	public void testLombokFluentAccessor() throws Exception {
+		preferences.setImportMavenEnabled(true);
+		importProjects("maven/mavenlombok-fluent");
+		IProject fluentProject = WorkspaceHelper.getProject("org.sample-mavenlombok-fluent");
+		Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_BUILD, monitor);
+		Job.getJobManager().join(ResourcesPlugin.FAMILY_MANUAL_BUILD, monitor);
+		Job.getJobManager().join(ResourcesPlugin.FAMILY_AUTO_REFRESH, monitor);
+		if (!isLombokAgentLoaded()) {
+			return;
+		}
+		List<IMarker> markers = ResourceUtils.getErrorMarkers(fluentProject);
+		assertTrue(markers.isEmpty(), "Project has unexpected errors: " + markers);
+		String uri = ClassFileUtil.getURI(fluentProject, "org.sample.FluentMain");
+		TextDocumentIdentifier identifier = new TextDocumentIdentifier(uri);
+		// Navigate from test.name() on line 6, char 24
+		List<? extends Location> locations = handler.definition(new TextDocumentPositionParams(identifier, new Position(6, 24)), monitor);
+		assertNotNull(locations);
+		assertEquals(1, locations.size());
+		assertEquals(8, locations.get(0).getRange().getStart().getLine());
+		assertEquals(8, locations.get(0).getRange().getEnd().getLine());
+		assertEquals(19, locations.get(0).getRange().getStart().getCharacter());
+		assertEquals(23, locations.get(0).getRange().getEnd().getCharacter());
+		assertNotNull(locations.get(0).getUri());
+		assertTrue(locations.get(0).getUri().endsWith("org/sample/FluentTest.java"));
+	}
+
+	private static boolean isLombokAgentLoaded() {
+		return ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
+			.anyMatch(arg -> arg.startsWith("-javaagent:") && arg.contains("lombok"));
 	}
 
 }
