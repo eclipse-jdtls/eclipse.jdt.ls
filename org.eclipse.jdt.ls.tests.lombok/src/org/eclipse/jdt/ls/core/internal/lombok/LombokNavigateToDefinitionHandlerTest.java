@@ -100,8 +100,8 @@ public class LombokNavigateToDefinitionHandlerTest extends AbstractProjectsManag
 		List<? extends Location> locations = handler.definition(new TextDocumentPositionParams(identifier, new Position(6, 24)), monitor);
 		assertNotNull(locations);
 		assertEquals(1, locations.size());
-		assertEquals(8, locations.get(0).getRange().getStart().getLine());
-		assertEquals(8, locations.get(0).getRange().getEnd().getLine());
+		assertEquals(10, locations.get(0).getRange().getStart().getLine());
+		assertEquals(10, locations.get(0).getRange().getEnd().getLine());
 		assertEquals(19, locations.get(0).getRange().getStart().getCharacter());
 		assertEquals(23, locations.get(0).getRange().getEnd().getCharacter());
 		assertNotNull(locations.get(0).getUri());
