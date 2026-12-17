@@ -206,8 +206,9 @@ public class GradleBuildSupport implements IBuildSupport {
 
 		Map<File, Map<String, Object>> model = null;
 		try {
+			// Use a build action, so that the projects of included builds are covered too
 			model = gradleBuild.withConnection(connection -> {
-				return connection.model(Map.class).withArguments("--init-script", initScript.getAbsolutePath()).get();
+				return connection.action(new AnnotationProcessingModelAction()).withArguments("--init-script", initScript.getAbsolutePath()).run();
 			}, monitor);
 		} catch (Exception e) {
 			JavaLanguageServerPlugin.logException(e.getMessage(), e);

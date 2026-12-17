@@ -768,6 +768,20 @@ public class GradleProjectImporterTest extends AbstractGradleBasedTest{
 		assertEquals("apt", AptConfig.getRawProcessorOptions(javaProject).get("test.arg"));
 	}
 
+	// https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/4029
+	@Test
+	public void testAnnotationProcessingInIncludedBuild() throws Exception {
+		importGradleProject("apt-composite");
+		IProject project = WorkspaceHelper.getProject("inc");
+		assertNotNull(project);
+		IJavaProject javaProject = JavaCore.create(project);
+
+		assertNotNull(javaProject);
+		assertTrue(AptConfig.isEnabled(javaProject));
+		assertEquals("true", AptConfig.getRawProcessorOptions(javaProject).get("mapstruct.suppressGeneratorTimestamp"));
+		assertEquals("inc", AptConfig.getRawProcessorOptions(javaProject).get("test.arg"));
+	}
+
 	@Test
 	public void testGetGradleDistribution() {
 		File projectRoot = new File(getSourceProjectDirectory(), "gradle/no-gradlew");
