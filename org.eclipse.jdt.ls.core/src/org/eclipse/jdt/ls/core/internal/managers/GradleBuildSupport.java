@@ -432,11 +432,6 @@ public class GradleBuildSupport implements IBuildSupport {
 				continue;
 			}
 
-			// e.g. an included build (includeBuild("../lib")) outside the opened folder
-			if (referencedPaths.contains(suspiciousProject.getFullPath())) {
-				continue;
-			}
-
 			// Check whether the suspicious gradle project is the parent project of the opening project.
 			boolean isParentProject = false;
 			Collection<IPath> subpaths = null;
@@ -455,7 +450,8 @@ public class GradleBuildSupport implements IBuildSupport {
 
 			if (isParentProject) {
 				validSubPaths.addAll(subpaths);
-			} else {
+			} else if (!referencedPaths.contains(suspiciousProject.getFullPath())) {
+				// a referenced project is kept too, e.g. an included build (includeBuild("../lib")) outside the opened folder
 				unrelatedCandidates.add(suspiciousProject);
 			}
 		}
