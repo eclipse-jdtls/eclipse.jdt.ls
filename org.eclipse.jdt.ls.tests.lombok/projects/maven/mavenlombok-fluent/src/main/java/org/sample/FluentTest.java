@@ -2,7 +2,7 @@ package org.sample;
 
 import lombok.Getter;
 import lombok.Setter;
-import lombok.Accessors;
+import lombok.experimental.Accessors;
 
 @Getter
 @Setter
