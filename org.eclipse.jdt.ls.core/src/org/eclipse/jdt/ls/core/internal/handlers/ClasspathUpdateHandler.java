@@ -63,19 +63,23 @@ public class ClasspathUpdateHandler implements IElementChangedListener {
 			for (IJavaProject javaProject : projects) {
 				String uri = ProjectUtils.getProjectRealFolder(javaProject.getProject()).toFile().toURI().toString();
 				PreferenceManager preferenceManager = JavaLanguageServerPlugin.getPreferencesManager();
-				if (!preferenceManager.getPreferences().isAutobuildEnabled()) {
-					if (lifeCycleHandler != null) {
-						for (ICompilationUnit unit : JavaCore.getWorkingCopies(null)) {
-							if (unit.getJavaProject().equals(javaProject)) {
-								try {
-									lifeCycleHandler.triggerValidation(unit);
-								} catch (JavaModelException e) {
-									JavaLanguageServerPlugin.logException("Failed to revalidate document after classpath change: " + unit.getPath(), e);
-								}
+				// Revalidate already-open documents whenever the classpath changes, regardless of the
+				// autobuild setting: an open document's diagnostics may have been computed (or reconciled
+				// in syntax-only mode) before the classpath finished settling, e.g. while an invisible
+				// project's generated classpath is still being resolved into the Java model. Without this,
+				// that stale result is never superseded once the project catches up. See issue #4010.
+				if (lifeCycleHandler != null) {
+					for (ICompilationUnit unit : JavaCore.getWorkingCopies(null)) {
+						if (unit.getJavaProject().equals(javaProject)) {
+							try {
+								lifeCycleHandler.triggerValidation(unit);
+							} catch (JavaModelException e) {
+								JavaLanguageServerPlugin.logException("Failed to revalidate document after classpath change: " + unit.getPath(), e);
 							}
 						}
 					}
-				} else if (preferenceManager.getPreferences().getNullAnalysisMode().equals(FeatureStatus.automatic)) {
+				}
+				if (preferenceManager.getPreferences().isAutobuildEnabled() && preferenceManager.getPreferences().getNullAnalysisMode().equals(FeatureStatus.automatic)) {
 					WorkspaceJob job = new WorkspaceJob("Classpath Update Job") {
 						@Override
 						public IStatus runInWorkspace(IProgressMonitor monitor) {
