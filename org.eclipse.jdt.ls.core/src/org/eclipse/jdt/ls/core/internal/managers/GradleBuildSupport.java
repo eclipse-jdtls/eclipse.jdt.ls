@@ -211,7 +211,16 @@ public class GradleBuildSupport implements IBuildSupport {
 				return connection.action(new AnnotationProcessingModelAction()).withArguments("--init-script", initScript.getAbsolutePath()).run();
 			}, monitor);
 		} catch (Exception e) {
-			JavaLanguageServerPlugin.logException(e.getMessage(), e);
+			// The build action runs in the Gradle daemon, which cannot load it when it runs
+			// on a JVM older than the one this bundle is compiled for: fall back to the root build.
+			JavaLanguageServerPlugin.logInfo("Annotation processing model of included builds not available: " + e.getMessage());
+			try {
+				model = gradleBuild.withConnection(connection -> {
+					return connection.model(Map.class).withArguments("--init-script", initScript.getAbsolutePath()).get();
+				}, monitor);
+			} catch (Exception e1) {
+				JavaLanguageServerPlugin.logException(e1.getMessage(), e1);
+			}
 		}
 
 		if (model == null) {

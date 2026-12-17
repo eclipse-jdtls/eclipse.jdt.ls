@@ -40,22 +40,29 @@ public class AnnotationProcessingModelAction implements BuildAction<Map<File, Ma
 	@Override
 	public Map<File, Map<String, Object>> execute(BuildController controller) {
 		Map<File, Map<String, Object>> result = new HashMap<>();
-		collect(controller, controller.getBuildModel(), result, new HashSet<>());
+		collect(controller, controller.getBuildModel(), true, result, new HashSet<>());
 		return result;
 	}
 
 	@SuppressWarnings("unchecked")
-	private static void collect(BuildController controller, GradleBuild build, Map<File, Map<String, Object>> result, Set<File> visited) {
+	private static void collect(BuildController controller, GradleBuild build, boolean rootBuild, Map<File, Map<String, Object>> result, Set<File> visited) {
 		if (!visited.add(build.getRootProject().getProjectDirectory())) {
 			return;
 		}
-		Map<File, Map<String, Object>> model = controller.findModel(build.getRootProject(), Map.class);
-		if (model != null) {
-			result.putAll(model);
+		try {
+			Map<File, Map<String, Object>> model = controller.findModel(build.getRootProject(), Map.class);
+			if (model != null) {
+				result.putAll(model);
+			}
+		} catch (RuntimeException e) {
+			if (rootBuild) {
+				throw e;
+			}
+			// skip an included build whose model fails, keep the others
 		}
 		try {
 			for (GradleBuild includedBuild : build.getIncludedBuilds()) {
-				collect(controller, includedBuild, result, visited);
+				collect(controller, includedBuild, false, result, visited);
 			}
 		} catch (UnsupportedMethodException e) {
 			// included builds are not available before Gradle 3.3
