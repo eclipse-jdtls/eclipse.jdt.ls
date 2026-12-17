@@ -58,11 +58,30 @@ public class JavaSettingsTest extends AbstractCompilationUnitBasedTest {
 	private IJavaProject javaProject;
 	private Hashtable<String, String> options;
 
+	// All tests only read from "hello" and carefully restore global JavaCore options they change
+	// in a finally/cleanUp(); import the project once and reuse it instead of reimporting/deleting
+	// it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		org.eclipse.jdt.ls.core.internal.WorkspaceHelper.deleteAllProjects();
+		File workspaceDir = new File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@BeforeEach
 	public void setUp() throws Exception {
 		JavaLanguageServerPlugin.getInstance().setProtocol(server);
 		options = JavaCore.getOptions();
-		importProjects("eclipse/hello");
+		IProject existing = ResourcesPlugin.getWorkspace().getRoot().getProject("hello");
+		if (!existing.exists()) {
+			importProjects("eclipse/hello");
+		}
 		IProject p = ResourcesPlugin.getWorkspace().getRoot().getProject("hello");
 		javaProject = JavaCore.create(p);
 	}

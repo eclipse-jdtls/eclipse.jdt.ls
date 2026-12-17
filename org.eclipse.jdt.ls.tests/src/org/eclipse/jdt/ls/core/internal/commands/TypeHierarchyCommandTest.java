@@ -16,8 +16,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.File;
 import java.util.List;
 
+import org.apache.commons.io.FileUtils;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -30,6 +32,7 @@ import org.eclipse.lsp4j.legacy.typeHierarchy.ResolveTypeHierarchyItemParams;
 import org.eclipse.lsp4j.legacy.typeHierarchy.TypeHierarchyDirection;
 import org.eclipse.lsp4j.legacy.typeHierarchy.TypeHierarchyItem;
 import org.eclipse.lsp4j.legacy.typeHierarchy.TypeHierarchyParams;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,9 +41,27 @@ public class TypeHierarchyCommandTest extends AbstractInvisibleProjectBasedTest 
 	private IProject fJProject;
 	private TypeHierarchyCommand fCommand;
 
+	// Tests here only read from "foo.bar-salut"; import it once and reuse it instead of
+	// reimporting/deleting it (a real Maven resolution) before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		File workspaceDir = new File("target", "workingProjects");
+		FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("maven/salut");
+		IProject existing = WorkspaceHelper.getProject("foo.bar-salut");
+		if (existing == null || !existing.exists()) {
+			importProjects("maven/salut");
+		}
 		fJProject = WorkspaceHelper.getProject("foo.bar-salut");
 		fCommand = new TypeHierarchyCommand();
 	}

@@ -29,6 +29,21 @@ import org.junit.jupiter.api.Test;
 
 public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 
+	// All tests only read from "foo.bar-salut"/"foo.bar-salut-java11"; import each once and reuse
+	// it instead of reimporting/deleting it before and after every test. See issue #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProjects() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@SuppressWarnings("unchecked")
 	private <T> List<T> getClientRequests(String name) {
 		List<?> requests = clientRequests.get(name);
@@ -37,8 +52,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 
 	@Test
 	public void testDiagnosticPublishedWithOriginalCoordinates() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/Diagnostics.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -71,8 +85,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 	 */
 	@Test
 	public void testDiagnosticOnSecondLineResolvesToOriginalLine() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/DiagnosticsSecondLine.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -103,8 +116,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 	 */
 	@Test
 	public void testScriptVariableIsVisibleToALaterDeclaredMethod() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/VariableVisibility.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -136,8 +148,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 	 */
 	@Test
 	public void testFieldDependingOnAVarResolvesCorrectly() throws Exception {
-		importProjects("maven/salut-java11");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut-java11");
+		IProject project = importProjectOnce("maven/salut-java11", "foo.bar-salut-java11");
 		String uri = project.getLocationURI().toString() + "/VarFieldDependency.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -165,8 +176,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 	 */
 	@Test
 	public void testFieldDependingOnAVarIsVisibleToALaterDeclaredMethod() throws Exception {
-		importProjects("maven/salut-java11");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut-java11");
+		IProject project = importProjectOnce("maven/salut-java11", "foo.bar-salut-java11");
 		String uri = project.getLocationURI().toString() + "/VarFieldDependencyMethodVisibility.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -201,8 +211,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 	 */
 	@Test
 	public void testRealisticScriptWithImportsAndMethodProducesNoSpuriousDiagnostics() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/Realistic.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -254,8 +263,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 	 */
 	@Test
 	public void testDiagnosticForUnterminatedStringIsKnownToBeMissingOnFirstOpen() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/IncompleteStatement.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();
@@ -277,8 +285,7 @@ public class JshDiagnosticsTest extends AbstractInvisibleProjectBasedTest {
 
 	@Test
 	public void testDiagnosticsClearedOnClose() throws Exception {
-		importProjects("maven/salut");
-		IProject project = WorkspaceHelper.getProject("foo.bar-salut");
+		IProject project = importProjectOnce("maven/salut", "foo.bar-salut");
 		String uri = project.getLocationURI().toString() + "/ClearedOnClose.jsh";
 
 		JshDocumentManager manager = new JshDocumentManager();

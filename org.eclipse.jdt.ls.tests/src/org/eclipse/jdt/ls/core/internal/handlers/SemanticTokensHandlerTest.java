@@ -51,9 +51,27 @@ public class SemanticTokensHandlerTest extends AbstractProjectsManagerBasedTest 
 	private String classFileUri = "jdt://contents/foo.jar/foo/bar.class?%3Dorg.example-semantic-tokens%2Ffoo.jar%3Cfoo%28bar.class";
 	private String moduleInfoUri;
 
+	// All tests only read from "org.example-semantic-tokens"; import it once and reuse it instead
+	// of reimporting/deleting it (a real Maven resolution) before and after every test. See #3621.
+	@Override
+	protected boolean reuseProjectsAcrossTests() {
+		return true;
+	}
+
+	@org.junit.jupiter.api.AfterAll
+	public static void tearDownSharedProject() throws Exception {
+		WorkspaceHelper.deleteAllProjects();
+		java.io.File workspaceDir = new java.io.File("target", "workingProjects");
+		org.apache.commons.io.FileUtils.deleteQuietly(workspaceDir);
+		org.junit.jupiter.api.Assertions.assertFalse(workspaceDir.exists(), "Failed to delete " + workspaceDir);
+	}
+
 	@BeforeEach
 	public void setup() throws Exception {
-		importProjects("maven/semantic-tokens");
+		org.eclipse.core.resources.IProject existing = WorkspaceHelper.getProject("org.example-semantic-tokens");
+		if (existing == null || !existing.exists()) {
+			importProjects("maven/semantic-tokens");
+		}
 		semanticTokensProject = JavaCore.create(WorkspaceHelper.getProject("org.example-semantic-tokens"));
 		setOptions();
 
@@ -82,8 +100,20 @@ public class SemanticTokensHandlerTest extends AbstractProjectsManagerBasedTest 
 	}
 
 	@Test
-	public void testSemanticTokens_SourceAttachment() throws JavaModelException {
-		addTestLibraryToClasspath();
+	public void testSemanticTokens_SourceAttachment() throws Exception {
+		try {
+			addTestLibraryToClasspath();
+			testSemanticTokens_SourceAttachmentImpl();
+		} finally {
+			// Restoring just the raw classpath entries isn't enough to undo this mutation (the
+			// library entry points at a jar that isn't actually part of the fixture, which can leave
+			// the JavaModel's build state broken); delete the shared project instead so the next
+			// test's setup() guard reimports it fresh. See issue #3621 PR review.
+			semanticTokensProject.getProject().delete(true, true, null);
+		}
+	}
+
+	private void testSemanticTokens_SourceAttachmentImpl() throws JavaModelException {
 		TokenAssertionHelper.beginAssertion(classFileUri)
 			.assertNextToken("foo", "namespace")
 			.assertNextToken("public", "modifier")
