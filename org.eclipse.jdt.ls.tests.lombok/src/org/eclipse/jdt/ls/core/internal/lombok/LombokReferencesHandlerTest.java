@@ -16,9 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.lang.management.ManagementFactory;
 import java.util.List;
 
+import org.apache.commons.io.FileUtils;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
@@ -57,29 +59,30 @@ public class LombokReferencesHandlerTest extends AbstractProjectsManagerBasedTes
 	@SuppressWarnings("restriction")
 	@Test
 	public void testFluentAccessorReferences() throws Exception {
-		preferences.setImportMavenEnabled(true);
-		importProjects("maven/mavenlombok-fluent");
-		IProject project = WorkspaceHelper.getProject("org.sample-mavenlombok-fluent");
 		if (!isLombokAgentLoaded()) {
 			return;
 		}
+		File lombokSrc = new File("lib", "lombok-1.18.48.jar");
+		File lombokDst = new File("projects/eclipse/lombok-fluent/lib", "lombok.jar");
+		assertTrue(lombokSrc.exists(), "Lombok JAR not found at " + lombokSrc.getAbsolutePath());
+		FileUtils.copyFile(lombokSrc, lombokDst);
+		importProjects("eclipse/lombok-fluent");
+		IProject project = WorkspaceHelper.getProject("lombok-fluent");
+		assertNotNull(project, "Project lombok-fluent not found");
 		List<IMarker> markers = ResourceUtils.getErrorMarkers(project);
 		assertTrue(markers.isEmpty(), "Project has unexpected errors: " + markers);
-		IFile file = project.getFile("src/main/java/org/sample/FluentTest.java");
+		IFile file = project.getFile("src/org/sample/FluentTest.java");
 		assertTrue(file.exists());
 		String fileURI = ResourceUtils.fixURI(file.getRawLocationURI());
 		boolean includeAccessors = preferenceManager.getPreferences().isIncludeAccessors();
 		try {
 			preferenceManager.getPreferences().setIncludeAccessors(true);
-			// Find references on the 'name' field (line 8, character 23)
 			ReferenceParams param = new ReferenceParams();
-			param.setPosition(new Position(8, 23));
+			param.setPosition(new Position(10, 20));
 			param.setContext(new ReferenceContext(false));
 			param.setTextDocument(new TextDocumentIdentifier(fileURI));
 			List<Location> references = handler.findReferences(param, monitor);
 			assertNotNull(references, "findReferences should not return null");
-			// FluentMain.java (source): test.name("hello") and test.name()
-			// FluentCaller.class (decompiled JAR): test.name("hello") and test.name()
 			long sourceRefs = references.stream().filter(l -> l.getUri().endsWith("FluentMain.java")).count();
 			long decompiledRefs = references.stream().filter(l -> l.getUri().contains("FluentCaller")).count();
 			assertEquals(2, sourceRefs, "source references from FluentMain.java");
