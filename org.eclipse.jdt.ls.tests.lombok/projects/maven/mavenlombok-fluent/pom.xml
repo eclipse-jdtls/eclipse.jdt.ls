@@ -8,6 +8,13 @@
     <packaging>jar</packaging>
     <version>1.0-SNAPSHOT</version>
 
+    <repositories>
+        <repository>
+            <id>project-local</id>
+            <url>file://${project.basedir}/repo</url>
+        </repository>
+    </repositories>
+
     <dependencies>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -18,8 +25,6 @@
             <groupId>org.sample</groupId>
             <artifactId>fluent-caller</artifactId>
             <version>1.0</version>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/lib/fluent-caller.jar</systemPath>
         </dependency>
     </dependencies>
 
@@ -32,7 +37,7 @@
             <configuration>
                 <source>11</source>
                 <target>11</target>
-                        
+
                 <annotationProcessorPaths>
                     <path>
                         <groupId>org.projectlombok</groupId>
