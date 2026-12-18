@@ -363,9 +363,7 @@ public class LocalCorrectionsSubProcessor extends LocalCorrectionsBaseSubProcess
 			for (int i = idx; i < statements.size(); i++) {
 				ASTNode statement = statements.get(i);
 				if (statement instanceof SwitchCase) {
-					if (!keepSwitchLocalsUsedInLaterCases(root, proposal, rewrite, statements, idx, i)) {
-						return;
-					}
+					keepSwitchLocalsUsedInLaterCases(root, proposal, rewrite, statements, idx, i);
 					break; // stop at case *: and default:
 				}
 				rewrite.remove(statement, null);
@@ -383,14 +381,20 @@ public class LocalCorrectionsSubProcessor extends LocalCorrectionsBaseSubProcess
 	 * A local declared in a switch block stays in scope in the case groups that
 	 * follow. Keep the declarations still used there, without their
 	 * initializers, in front of the statement that ends the removed branch.
-	 * Returns false if that statement already uses one of their names.
+	 * If keeping any of them would shadow a name already used by that
+	 * statement, keep none of them: the caller's plain removal of the dead
+	 * code is still a valid, compilable fix on its own.
 	 */
 	@SuppressWarnings("unchecked")
-	private static boolean keepSwitchLocalsUsedInLaterCases(CompilationUnit root, ASTRewriteCorrectionProposalCore proposal, ASTRewrite rewrite, List<Statement> statements, int start, int end) {
+	private static void keepSwitchLocalsUsedInLaterCases(CompilationUnit root, ASTRewriteCorrectionProposalCore proposal, ASTRewrite rewrite, List<Statement> statements, int start, int end) {
 		List<Statement> laterCases = statements.subList(end, statements.size());
 		Statement anchor = start > 0 && !(statements.get(start - 1) instanceof SwitchCase) ? statements.get(start - 1) : statements.get(start);
-		ListRewrite listRewrite = rewrite.getListRewrite(anchor.getParent(), (ChildListPropertyDescriptor) anchor.getLocationInParent());
+		boolean anchorIsFirstRemovedStatement = anchor == statements.get(start);
 		AST ast = rewrite.getAST();
+
+		// First pass: figure out what to keep without mutating the rewrite yet, so a shadow
+		// conflict found partway through doesn't leave some declarations hoisted and others not.
+		List<VariableDeclarationStatement> toKeep = new ArrayList<>();
 		for (Statement statement : statements.subList(start, end)) {
 			if (!(statement instanceof VariableDeclarationStatement declaration)) {
 				continue;
@@ -401,8 +405,8 @@ public class LocalCorrectionsSubProcessor extends LocalCorrectionsBaseSubProcess
 				if (binding == null || laterCases.stream().noneMatch(s -> LinkedNodeFinder.findByBinding(s, binding).length > 0)) {
 					continue;
 				}
-				if (anchor != statements.get(start) && usesName(anchor, binding.getName())) {
-					return false;
+				if (!anchorIsFirstRemovedStatement && usesName(anchor, binding.getName())) {
+					return;
 				}
 				VariableDeclarationFragment newFragment = ast.newVariableDeclarationFragment();
 				newFragment.setName(ast.newSimpleName(fragment.getName().getIdentifier()));
@@ -416,10 +420,14 @@ public class LocalCorrectionsSubProcessor extends LocalCorrectionsBaseSubProcess
 				}
 			}
 			if (kept != null) {
-				listRewrite.insertBefore(kept, anchor, null);
+				toKeep.add(kept);
 			}
 		}
-		return true;
+
+		ListRewrite listRewrite = rewrite.getListRewrite(anchor.getParent(), (ChildListPropertyDescriptor) anchor.getLocationInParent());
+		for (VariableDeclarationStatement kept : toKeep) {
+			listRewrite.insertBefore(kept, anchor, null);
+		}
 	}
 
 	private static boolean usesName(ASTNode node, String identifier) {

@@ -2239,7 +2239,7 @@ public class LocalCorrectionQuickFixTest extends AbstractQuickFixTest {
 	}
 
 	@Test
-	public void testRemoveDeadCodeSwitchLocalHidingFieldInJump() throws Exception {
+	public void testRemoveDeadCodeSwitchLocalHidingFieldFallsBackToPlainRemoval() throws Exception {
 		IPackageFragment pack1 = fSourceFolder.createPackageFragment("test1", false, null);
 		StringBuilder buf = new StringBuilder();
 		buf.append("package test1;\n");
@@ -2260,7 +2260,25 @@ public class LocalCorrectionQuickFixTest extends AbstractQuickFixTest {
 		buf.append("}\n");
 		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
 
-		assertCodeActionNotExists(cu, "Remove (including condition)");
+		buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    int i;\n");
+		buf.append("    public void foo(int x) {\n");
+		buf.append("        switch (x) {\n");
+		buf.append("        case 1:\n");
+		buf.append("            {\n");
+		buf.append("                i = 1;\n");
+		buf.append("                break;\n");
+		buf.append("            }\n");
+		buf.append("        default:\n");
+		buf.append("            i = 3;\n");
+		buf.append("        }\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+		Expected e1 = new Expected("Remove (including condition)", buf.toString());
+
+		assertCodeActions(cu, e1);
 	}
 
 	@Test
