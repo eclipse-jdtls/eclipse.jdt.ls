@@ -17,10 +17,12 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -57,6 +59,7 @@ import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.jdt.apt.core.util.AptConfig;
 import org.eclipse.jdt.apt.core.util.IFactoryPath;
+import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
@@ -423,6 +426,7 @@ public class GradleBuildSupport implements IBuildSupport {
 
 		List<IProject> unrelatedCandidates = new ArrayList<>();
 		Collection<IPath> validSubPaths = new ArrayList<>();
+		Set<IPath> referencedPaths = getReferencedProjectPaths(validProjects);
 		for (IProject suspiciousProject : suspiciousProjects) {
 			if (validSubPaths.contains(suspiciousProject.getFullPath().makeRelative())) {
 				continue;
@@ -446,7 +450,8 @@ public class GradleBuildSupport implements IBuildSupport {
 
 			if (isParentProject) {
 				validSubPaths.addAll(subpaths);
-			} else {
+			} else if (!referencedPaths.contains(suspiciousProject.getFullPath())) {
+				// a referenced project is kept too, e.g. an included build (includeBuild("../lib")) outside the opened folder
 				unrelatedCandidates.add(suspiciousProject);
 			}
 		}
@@ -460,6 +465,30 @@ public class GradleBuildSupport implements IBuildSupport {
 		}
 
 		return result;
+	}
+
+	/**
+	 * Collect the paths of the projects that the given projects reference,
+	 * directly or transitively, on their persisted Gradle classpath.
+	 */
+	private static Set<IPath> getReferencedProjectPaths(List<IProject> projects) {
+		Set<IPath> referencedPaths = new HashSet<>();
+		Deque<IProject> queue = new ArrayDeque<>(projects);
+		while (!queue.isEmpty()) {
+			PersistentModel model = CorePlugin.modelPersistence().loadModel(queue.poll());
+			if (!model.isPresent()) {
+				continue;
+			}
+			for (IClasspathEntry entry : model.getClasspath()) {
+				if (entry.getEntryKind() == IClasspathEntry.CPE_PROJECT && referencedPaths.add(entry.getPath())) {
+					IProject referencedProject = ResourcesPlugin.getWorkspace().getRoot().getProject(entry.getPath().lastSegment());
+					if (referencedProject.exists()) {
+						queue.add(referencedProject);
+					}
+				}
+			}
+		}
+		return referencedPaths;
 	}
 
 	@SuppressWarnings("unchecked")
