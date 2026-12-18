@@ -6,6 +6,8 @@ bin/
 !org.eclipse.jdt.ls.tests/projects/singlefile/simple/lib/
 !org.eclipse.jdt.ls.tests/projects/eclipse/testnullable2/lib/
 !org.eclipse.jdt.ls.tests/projects/eclipse/testnullable3/lib/
+!org.eclipse.jdt.ls.tests.lombok/projects/maven/mavenlombok-fluent/lib/
+!org.eclipse.jdt.ls.tests.lombok/projects/eclipse/lombok-fluent/lib/
 !org.eclipse.jdt.ls.tests/projects/maven/salut5/node_modules/
 !org.eclipse.jdt.ls.tests/fakejdk2/21a/bin
 !org.eclipse.jdt.ls.tests/fakejdk2/21a/lib
