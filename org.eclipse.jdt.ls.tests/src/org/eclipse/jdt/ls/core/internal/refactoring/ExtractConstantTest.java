@@ -15,15 +15,21 @@ package org.eclipse.jdt.ls.core.internal.refactoring;
 
 import java.util.Hashtable;
 
+import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IPackageFragment;
+import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.ls.core.internal.correction.AbstractSelectionTest;
 import org.eclipse.jdt.ls.core.internal.correction.TestOptions;
 import org.eclipse.lsp4j.CodeActionKind;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
-public abstract class ExtractConstantTest extends AbstractSelectionTest {
+public class ExtractConstantTest extends AbstractSelectionTest {
 
 	private IJavaProject fJProject1;
+
+	private IPackageFragmentRoot fSourceFolder;
 
 	@BeforeEach
 	public void setup() throws Exception {
@@ -31,6 +37,24 @@ public abstract class ExtractConstantTest extends AbstractSelectionTest {
 		Hashtable<String, String> options = TestOptions.getDefaultOptions();
 
 		fJProject1.setOptions(options);
+		fSourceFolder = fJProject1.getPackageFragmentRoot(fJProject1.getProject().getFolder("src"));
 		setOnly(CodeActionKind.Refactor);
+	}
+
+	@Test
+	public void testExtractToConstant_DisabledForNonFinalStaticField() throws Exception {
+		IPackageFragment pack1 = fSourceFolder.createPackageFragment("test1", false, null);
+
+		StringBuilder buf = new StringBuilder();
+		buf.append("package test1;\n");
+		buf.append("public class E {\n");
+		buf.append("    static int assertionCount = 0;\n");
+		buf.append("    static void bump() {\n");
+		buf.append("        /*]*/assertionCount/*[*/++;\n");
+		buf.append("    }\n");
+		buf.append("}\n");
+
+		ICompilationUnit cu = pack1.createCompilationUnit("E.java", buf.toString(), false, null);
+		assertCodeActionNotExists(cu, "Extract to constant");
 	}
 }
