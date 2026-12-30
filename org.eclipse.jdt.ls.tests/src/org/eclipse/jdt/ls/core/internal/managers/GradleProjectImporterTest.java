@@ -30,6 +30,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,7 @@ import org.eclipse.core.resources.ICommand;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IWorkspaceRoot;
+import org.eclipse.core.resources.IWorkspaceRunnable;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -139,6 +141,28 @@ public class GradleProjectImporterTest extends AbstractGradleBasedTest{
 		assertNotNull(gradle1);
 		gradle2 = WorkspaceHelper.getProject("gradle2");
 		assertNull(gradle2);
+	}
+
+	// https://github.com/eclipse-jdtls/eclipse.jdt.ls/issues/4030
+	@Test
+	public void testKeepIncludedBuildOutsideRoot() throws Exception {
+		File dir = copyFiles("gradle/included-build-outside-root", true);
+		Collection<IPath> roots = Collections.singleton(IPath.fromOSString(new File(dir, "app").getAbsolutePath()));
+		IWorkspaceRunnable initialize = monitor -> projectsManager.initializeProjects(roots, monitor);
+
+		JavaCore.run(initialize, null, monitor);
+		waitForBackgroundJobs();
+		IProject app = WorkspaceHelper.getProject("app");
+		assertIsGradleProject(app);
+		assertIsGradleProject(WorkspaceHelper.getProject("shared"));
+		assertNoErrors(app);
+
+		// on a restart with the same root, invalid projects are cleaned up before the import,
+		// which does not synchronize again when the build files did not change
+		JavaCore.run(m -> projectsManager.cleanInvalidProjects(roots, m), null, monitor);
+		waitForBackgroundJobs();
+		assertIsGradleProject(WorkspaceHelper.getProject("shared"));
+		assertNoErrors(app);
 	}
 
 	@Test
