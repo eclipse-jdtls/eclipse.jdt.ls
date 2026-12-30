@@ -608,86 +608,55 @@ public class InvisibleProjectBuildSupportTest extends AbstractInvisibleProjectBa
 
 	@Test
 	public void testDynamicSourceLookups() throws Exception {
-		IProject project = copyAndImportFolder("singlefile/downloadSources", "UsingRemark.java");
-
-		// place remark artifact in lib folder
-		File remarkFile = DependencyUtil.getArtifact("com.kotcrab.remark", "remark", "1.2.0", null);
-		IPath projectRealPath = ProjectUtils.getProjectRealFolder(project);
-		IPath remarkCopy = projectRealPath.append("lib/remark.jar");
-		FileUtils.copyFile(remarkFile, remarkCopy.toFile());
-
-		// update classpath
-		List<String> include = Arrays.asList("lib/**/*.jar");
-		ReferencedLibraries libraries = new ReferencedLibraries(new HashSet<>(include));
-		UpdateClasspathJob.getInstance().updateClasspath(JavaCore.create(project), libraries);
-		waitForBackgroundJobs();
-
-		List<IMarker> errors = ResourceUtils.getErrorMarkers(project);
-		assertEquals(0, errors.size(), "Unexpected errors " + ResourceUtils.toString(errors));
-
+		IProject project = copyAndImportFolder("singlefile/downloadSources", "UsingJsoup.java");
 		IJavaProject javaProject = JavaCore.create(project);
-		IClasspathEntry remark = JavaProjectHelper.findJarEntry(javaProject, "remark.jar");
-		assertNotNull(remark);
+		IPath projectRealPath = ProjectUtils.getProjectRealFolder(project);
 
-		// construct hover request
-		URI standalone = new File(projectRealPath.toFile(), "UsingRemark.java").toURI();
-		String payload = HoverHandlerTest.createHoverRequest(standalone, 2, 3);
-		TextDocumentPositionParams position = getParams(payload);
-
-		// perform hover
-		int retries = 0;
-		HoverHandler handler = new HoverHandler(preferenceManager);
-		Hover hover = null;
-		while (remark.getSourceAttachmentPath() == null && retries++ < 3) {
-			File lastUpdated = new File(remarkFile.getParentFile(), "m2e-lastUpdated.properties");
-			if (lastUpdated.exists()) {
-				FileUtils.forceDelete(lastUpdated);
-			}
-			String timeoutStr = System.getProperty("java.lsp.mavensearch.timeout", "10");
-			long timeout;
-			try {
-				timeout = Long.parseLong(timeoutStr);
-			} catch (Exception e) {
-				timeout = 10;
-			}
-			timeout = timeout * retries;
-			System.setProperty("java.lsp.mavensearch.timeout", String.valueOf(timeout));
-			hover = handler.hover(position, monitor);
-			if (hover.getContents().getLeft().size() < 2) {
-				JobHelpers.waitForDownloadSourcesJobs(JobHelpers.MAX_TIME_MILLIS);
-				waitForBackgroundJobs();
-				hover = handler.hover(position, monitor);
-			}
-			remark = JavaProjectHelper.findJarEntry(javaProject, "remark.jar");
-		}
-		// verify library has source attachment
-		assertNotNull(remark.getSourceAttachmentPath());
-		assertNotNull(hover);
-		String javadoc = hover.getContents().getLeft().get(1).getLeft();
-		assertTrue(javadoc.contains("The class that manages converting HTML to Markdown"), "Unexpected Javadoc:" + javadoc);
-
-		// add another artifact to lib folder
+		// jsoup includes pom.properties, so identifying the copied JAR doesn't depend on Maven Search.
 		File jsoupFile = DependencyUtil.getArtifact("org.jsoup", "jsoup", "1.9.2", null);
-		IPath jsoupCopy = projectRealPath.append("lib/jsoup.jar");
+		IPath jsoupCopy = ProjectUtils.resolveGlobPath(projectRealPath, "lib/jsoup.jar");
 		FileUtils.copyFile(jsoupFile, jsoupCopy.toFile());
 
-		// update classpath
-		UpdateClasspathJob.getInstance().updateClasspath(JavaCore.create(project), libraries);
+		ReferencedLibraries libraries = new ReferencedLibraries(Set.of("lib/**/*.jar"));
+		UpdateClasspathJob.getInstance().updateClasspath(javaProject, libraries);
 		waitForBackgroundJobs();
 
-		// perform hover
-		hover = handler.hover(position, monitor);
-		if (hover.getContents().getLeft().size() < 2) {
-			JobHelpers.waitForDownloadSourcesJobs(JobHelpers.MAX_TIME_MILLIS);
-			waitForBackgroundJobs();
-			hover = handler.hover(position, monitor);
-		}
+		assertNoErrors(project);
+		IClasspathEntry jsoup = javaProject.getClasspathEntryFor(jsoupCopy);
+		assertNotNull(jsoup);
+		assertNull(jsoup.getSourceAttachmentPath());
 
-		// verify original library source attachment persists
-		assertNotNull(remark.getSourceAttachmentPath());
+		URI standalone = projectRealPath.append("UsingJsoup.java").toFile().toURI();
+		TextDocumentPositionParams position = getParams(HoverHandlerTest.createHoverRequest(standalone, 2, 3));
+		HoverHandler handler = new HoverHandler(preferenceManager);
+		handler.hover(position, monitor);
+		JobHelpers.waitForDownloadSourcesJobs(JobHelpers.MAX_TIME_MILLIS);
+		waitForBackgroundJobs();
+
+		jsoup = javaProject.getClasspathEntryFor(jsoupCopy);
+		assertNotNull(jsoup);
+		IPath sources = jsoup.getSourceAttachmentPath();
+		assertNotNull(sources, "Hover did not attach jsoup sources");
+		assertJsoupJavadoc(handler.hover(position, monitor));
+
+		File fooFile = new File(getSourceProjectDirectory(), "eclipse/source-attachment/foo.jar");
+		IPath fooCopy = ProjectUtils.resolveGlobPath(projectRealPath, "lib/foo.jar");
+		FileUtils.copyFile(fooFile, fooCopy.toFile());
+		UpdateClasspathJob.getInstance().updateClasspath(javaProject, libraries);
+		waitForBackgroundJobs();
+
+		// Check the refreshed classpath before another hover can reattach the sources.
+		assertNotNull(javaProject.getClasspathEntryFor(fooCopy));
+		IClasspathEntry refreshed = javaProject.getClasspathEntryFor(jsoupCopy);
+		assertNotNull(refreshed);
+		assertEquals(sources, refreshed.getSourceAttachmentPath());
+		assertJsoupJavadoc(handler.hover(position, monitor));
+	}
+
+	private static void assertJsoupJavadoc(Hover hover) {
 		assertNotNull(hover);
-		javadoc = hover.getContents().getLeft().get(1).getLeft();
-		assertTrue(javadoc.contains("The class that manages converting HTML to Markdown"), "Unexpected Javadoc:" + javadoc);
-
+		assertTrue(hover.getContents().getLeft().size() > 1, "Missing Javadoc in hover: " + hover);
+		String javadoc = hover.getContents().getLeft().get(1).getLeft();
+		assertTrue(javadoc.contains("The core public access point to the jsoup functionality"), "Unexpected Javadoc: " + javadoc);
 	}
 }
