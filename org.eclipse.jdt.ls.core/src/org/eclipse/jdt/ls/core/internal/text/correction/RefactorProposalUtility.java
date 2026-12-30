@@ -875,7 +875,7 @@ public class RefactorProposalUtility {
 					continue;
 				}
 				ExtractConstantRefactoring refactoring = new ExtractConstantRefactoring(context.getASTRoot(), parent.getStartPosition(), parent.getLength());
-				if (refactoring.checkInitialConditions(new NullProgressMonitor()).isOK()) {
+				if (refactoring.checkInitialConditions(new NullProgressMonitor()).isOK() && refactoring.selectionAllStaticFinal()) {
 					CUCorrectionCommandProposal proposal = new CUCorrectionCommandProposal(label, cu, relevance, APPLY_REFACTORING_COMMAND_ID, Arrays.asList(EXTRACT_CONSTANT_COMMAND, params));
 					return CodeActionHandler.wrap(proposal, JavaCodeActionKind.REFACTOR_EXTRACT_CONSTANT);
 				}
@@ -884,7 +884,7 @@ public class RefactorProposalUtility {
 			return null;
 		}
 		ExtractConstantRefactoring extractConstRefactoring = new ExtractConstantRefactoring(context.getASTRoot(), context.getSelectionOffset(), context.getSelectionLength(), formatterOptions);
-		if (extractConstRefactoring.checkInitialConditions(new NullProgressMonitor()).isOK()) {
+		if (extractConstRefactoring.checkInitialConditions(new NullProgressMonitor()).isOK() && extractConstRefactoring.selectionAllStaticFinal()) {
 			if (returnAsCommand) {
 				CUCorrectionCommandProposal proposal = new CUCorrectionCommandProposal(label, cu, relevance, APPLY_REFACTORING_COMMAND_ID, Arrays.asList(EXTRACT_CONSTANT_COMMAND, params));
 				return CodeActionHandler.wrap(proposal, JavaCodeActionKind.REFACTOR_EXTRACT_CONSTANT);
