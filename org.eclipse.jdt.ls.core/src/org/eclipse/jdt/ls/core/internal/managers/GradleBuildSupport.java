@@ -40,6 +40,7 @@ import org.eclipse.buildship.core.internal.DefaultGradleBuild;
 import org.eclipse.buildship.core.internal.launch.GradleClasspathProvider;
 import org.eclipse.buildship.core.internal.preferences.PersistentModel;
 import org.eclipse.buildship.core.internal.util.file.FileUtils;
+import org.eclipse.buildship.core.internal.workspace.CompositeModelQuery;
 import org.eclipse.buildship.core.internal.workspace.FetchStrategy;
 import org.eclipse.buildship.core.internal.workspace.InternalGradleBuild;
 import org.eclipse.buildship.core.internal.workspace.WorkbenchShutdownEvent;
@@ -206,13 +207,17 @@ public class GradleBuildSupport implements IBuildSupport {
 
 		Map<File, Map<String, Object>> model = null;
 		try {
-			// Use a build action, so that the projects of included builds are covered too
-			model = gradleBuild.withConnection(connection -> {
-				return connection.action(new AnnotationProcessingModelAction()).withArguments("--init-script", initScript.getAbsolutePath()).run();
+			// Query the model of every build of a composite, so that the projects of included builds are covered too.
+			// The query runs in the Gradle daemon. Buildship compiles it for Java 8, so that older daemons can load it.
+			Map<String, Map> models = gradleBuild.withConnection(connection -> {
+				return connection.action(new CompositeModelQuery<>(Map.class)).withArguments("--init-script", initScript.getAbsolutePath()).run();
 			}, monitor);
+			model = new HashMap<>();
+			for (Map<File, Map<String, Object>> buildModel : models.values()) {
+				model.putAll(buildModel);
+			}
 		} catch (Exception e) {
-			// The build action runs in the Gradle daemon, which cannot load it when it runs
-			// on a JVM older than the one this bundle is compiled for: fall back to the root build.
+			// Included builds are not available before Gradle 3.3, or one of them fails: fall back to the root build.
 			JavaLanguageServerPlugin.logInfo("Annotation processing model of included builds not available: " + e.getMessage());
 			try {
 				model = gradleBuild.withConnection(connection -> {
