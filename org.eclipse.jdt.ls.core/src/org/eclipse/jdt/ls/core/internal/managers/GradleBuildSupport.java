@@ -48,6 +48,7 @@ import org.eclipse.buildship.core.internal.workspace.WorkbenchShutdownEvent;
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IWorkspace;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
@@ -60,10 +61,13 @@ import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.jdt.apt.core.util.AptConfig;
 import org.eclipse.jdt.apt.core.util.IFactoryPath;
 import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.IJavaModelMarker;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.internal.core.ClasspathValidation;
 import org.eclipse.jdt.internal.core.JavaModelManager;
+import org.eclipse.jdt.internal.core.JavaProject;
 import org.eclipse.jdt.launching.IVMInstall;
 import org.eclipse.jdt.ls.core.internal.JDTUtils;
 import org.eclipse.jdt.ls.core.internal.JavaClientConnection;
@@ -671,6 +675,7 @@ public class GradleBuildSupport implements IBuildSupport {
 								}
 							}
 						}
+						revalidateClasspath(refreshed, monitor);
 					} catch (CoreException e) {
 						if (Boolean.getBoolean("jdt.ls.debug")) {
 							JavaLanguageServerPlugin.logException(e);
@@ -683,6 +688,32 @@ public class GradleBuildSupport implements IBuildSupport {
 				JavaLanguageServerPlugin.debugTrace("Compiling gradle project " + gradleProject.getName() + " took " + elapsed + " ms");
 			}
 		}
+	}
+
+	/**
+	 * Gradle deletes and recreates the output folders of the languages it
+	 * compiles, and these folders are on the classpath. A build running in between
+	 * reports them as missing libraries, and JDT does not check them again when
+	 * they are back. Validate the classpath of such projects again, and rebuild
+	 * those that are fixed.
+	 */
+	private void revalidateClasspath(Collection<IProject> projects, IProgressMonitor monitor) throws CoreException {
+		// The workspace root rule waits for a running build to finish
+		ResourcesPlugin.getWorkspace().run(m -> {
+			for (IProject project : projects) {
+				if (!ProjectUtils.isJavaProject(project) || !hasClasspathProblem(project)) {
+					continue;
+				}
+				new ClasspathValidation((JavaProject) JavaCore.create(project)).validate();
+				if (!hasClasspathProblem(project)) {
+					project.touch(m);
+				}
+			}
+		}, ResourcesPlugin.getWorkspace().getRoot(), IWorkspace.AVOID_UPDATE, monitor);
+	}
+
+	private boolean hasClasspathProblem(IProject project) throws CoreException {
+		return project.findMarkers(IJavaModelMarker.BUILDPATH_PROBLEM_MARKER, false, IResource.DEPTH_ZERO).length > 0;
 	}
 
 	private boolean hasTask(GradleProject project, String taskName) {
