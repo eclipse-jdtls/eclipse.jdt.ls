@@ -1,0 +1,3 @@
+rootProject.name = 'apt-composite'
+
+includeBuild('inc')
