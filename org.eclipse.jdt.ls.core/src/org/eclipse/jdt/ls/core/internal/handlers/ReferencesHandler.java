@@ -12,9 +12,12 @@
  *******************************************************************************/
 package org.eclipse.jdt.ls.core.internal.handlers;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
@@ -30,6 +33,7 @@ import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMember;
 import org.eclipse.jdt.core.IMemberValuePair;
 import org.eclipse.jdt.core.IMethod;
+import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.ITypeRoot;
@@ -69,8 +73,10 @@ public final class ReferencesHandler {
 				includeMask |= IJavaSearchScope.SYSTEM_LIBRARIES;
 			}
 		}
-		var excludeTestCode = searchScope == SearchScope.main;
-		return SearchEngine.createJavaSearchScope(excludeTestCode, projects, includeMask);
+		if (searchScope == SearchScope.main) {
+			return SearchEngine.createJavaSearchScope(true, projects, includeMask);
+		}
+		return SearchEngine.createJavaSearchScope(projects, includeMask);
 	}
 
 	public List<Location> findReferences(ReferenceParams param, IProgressMonitor monitor) {
@@ -126,6 +132,22 @@ public final class ReferencesHandler {
 				if (monitor.isCanceled()) {
 					return Collections.emptyList();
 				}
+				IType declaringType = field.getDeclaringType();
+				if (declaringType != null) {
+					String fieldName = field.getElementName();
+					List<IMethod> fluentMethods = new ArrayList<>();
+					for (IMethod method : declaringType.getMethods()) {
+						if (method.getElementName().equals(fieldName) && JDTUtils.isGenerated(method)) {
+							fluentMethods.add(method);
+						}
+					}
+					if (!fluentMethods.isEmpty()) {
+						searchFluentAccessor(fluentMethods, field, locations, monitor);
+						if (monitor.isCanceled()) {
+							return Collections.emptyList();
+						}
+					}
+				}
 			}
 		} catch (CoreException e) {
 			JavaLanguageServerPlugin.logException("Find references failure ", e);
@@ -133,6 +155,120 @@ public final class ReferencesHandler {
 			JDTUtils.discardClassFileWorkingCopy(typeRoot);
 		}
 		return locations;
+	}
+
+	private void searchFluentAccessor(List<IMethod> fluentMethods, IField field, List<Location> locations, IProgressMonitor monitor) throws CoreException, JavaModelException {
+		boolean includeClassFiles = preferenceManager.isClientSupportsClassFileContent();
+		boolean includeDecompiledSources = preferenceManager.getPreferences().isIncludeDecompiledSources();
+		SearchPattern pattern = null;
+		for (IMethod method : fluentMethods) {
+			SearchPattern methodPattern = SearchPattern.createPattern(method, IJavaSearchConstants.REFERENCES);
+			if (methodPattern != null) {
+				pattern = (pattern == null) ? methodPattern : SearchPattern.createOrPattern(pattern, methodPattern);
+			}
+		}
+		if (pattern == null) {
+			return;
+		}
+		SearchEngine engine = new SearchEngine();
+		Set<IClassFile> processedClassFiles = new HashSet<>();
+		engine.search(pattern, new SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() }, createSearchScope(fluentMethods.get(0)), new SearchRequestor() {
+			@Override
+			public void acceptSearchMatch(SearchMatch match) throws CoreException {
+				if (match.getAccuracy() == SearchMatch.A_INACCURATE) {
+					return;
+				}
+				Object o = match.getElement();
+				if (o instanceof IJavaElement element) {
+					ICompilationUnit compilationUnit = (ICompilationUnit) element.getAncestor(IJavaElement.COMPILATION_UNIT);
+					if (compilationUnit != null) {
+						Location location = JDTUtils.toLocation(compilationUnit, match.getOffset(), match.getLength());
+						locations.add(location);
+					} else if (includeClassFiles) {
+						IClassFile cf = (IClassFile) element.getAncestor(IJavaElement.CLASS_FILE);
+						if (cf != null && cf.getSourceRange() != null) {
+							Location location = JDTUtils.toLocation(cf, match.getOffset(), match.getLength());
+							locations.add(location);
+						} else if (includeDecompiledSources && cf != null && processedClassFiles.add(cf)) {
+							if (element instanceof IMember member) {
+								Location location = SearchUtils.searchOtherSources(member);
+								if (location != null) {
+									locations.add(location);
+								}
+							}
+							List<Location> result = JDTUtils.searchDecompiledSources(cf, field.getElementName(), monitor);
+							locations.addAll(result);
+						}
+					}
+				}
+			}
+		}, monitor);
+		if (includeClassFiles && includeDecompiledSources) {
+			searchDecompiledFluentReferences(field, processedClassFiles, locations, monitor);
+		}
+	}
+
+	private void searchDecompiledFluentReferences(IField field, Set<IClassFile> processedClassFiles, List<Location> locations, IProgressMonitor monitor) throws JavaModelException {
+		IType declaringType = field.getDeclaringType();
+		byte[] typeNameBytes = declaringType.getFullyQualifiedName().replace('.', '/').getBytes(StandardCharsets.UTF_8);
+		IJavaProject javaProject = field.getJavaProject();
+		for (IPackageFragmentRoot root : javaProject.getPackageFragmentRoots()) {
+			if (monitor.isCanceled()) {
+				return;
+			}
+			if (root.getKind() != IPackageFragmentRoot.K_BINARY || !root.isArchive()) {
+				continue;
+			}
+			try {
+				IClasspathEntry entry = root.getRawClasspathEntry();
+				if (entry != null && entry.getEntryKind() == IClasspathEntry.CPE_CONTAINER) {
+					IClasspathContainer container = JavaCore.getClasspathContainer(entry.getPath(), javaProject);
+					if (container != null && container.getKind() == IClasspathContainer.K_DEFAULT_SYSTEM) {
+						continue;
+					}
+				}
+			} catch (JavaModelException e) {
+				continue;
+			}
+			for (IJavaElement child : root.getChildren()) {
+				if (monitor.isCanceled()) {
+					return;
+				}
+				if (child instanceof IPackageFragment pkg) {
+					try {
+						for (IClassFile cf : pkg.getClassFiles()) {
+							if (processedClassFiles.contains(cf)) {
+								continue;
+							}
+							byte[] bytes = cf.getBytes();
+							if (bytes != null && containsBytes(bytes, typeNameBytes)) {
+								processedClassFiles.add(cf);
+								List<Location> result = JDTUtils.searchDecompiledSources(cf, field.getElementName(), monitor);
+								locations.addAll(result);
+							}
+						}
+					} catch (JavaModelException e) {
+						// skip unreadable class files
+					}
+				}
+			}
+		}
+	}
+
+	private static boolean containsBytes(byte[] haystack, byte[] needle) {
+		for (int i = 0, end = haystack.length - needle.length; i <= end; i++) {
+			boolean match = true;
+			for (int j = 0; j < needle.length; j++) {
+				if (haystack[i + j] != needle[j]) {
+					match = false;
+					break;
+				}
+			}
+			if (match) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private String getBuilderName(IField field) {
@@ -206,12 +342,6 @@ public final class ReferencesHandler {
 							Location location = JDTUtils.toLocation(cf, match.getOffset(), match.getLength());
 							locations.add(location);
 						} else if (includeDecompiledSources && cf != null) {
-							if (element instanceof IMember member) {
-								Location location = SearchUtils.searchOtherSources(member);
-								if (location != null) {
-									locations.add(location);
-								}
-							}
 							List<Location> result = JDTUtils.searchDecompiledSources(element, cf, false, false, monitor);
 							locations.addAll(result);
 						}

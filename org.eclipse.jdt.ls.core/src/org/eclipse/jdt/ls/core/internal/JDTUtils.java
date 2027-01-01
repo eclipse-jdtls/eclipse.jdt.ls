@@ -28,8 +28,11 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -90,6 +93,7 @@ import org.eclipse.jdt.core.dom.ClassInstanceCreation;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.ConstructorInvocation;
 import org.eclipse.jdt.core.dom.Expression;
+import org.eclipse.jdt.core.dom.FieldAccess;
 import org.eclipse.jdt.core.dom.IAnnotationBinding;
 import org.eclipse.jdt.core.dom.IBinding;
 import org.eclipse.jdt.core.dom.IMemberValuePairBinding;
@@ -102,6 +106,7 @@ import org.eclipse.jdt.core.dom.MethodInvocation;
 import org.eclipse.jdt.core.dom.Name;
 import org.eclipse.jdt.core.dom.NodeFinder;
 import org.eclipse.jdt.core.dom.PackageDeclaration;
+import org.eclipse.jdt.core.dom.QualifiedName;
 import org.eclipse.jdt.core.dom.SimpleName;
 import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
 import org.eclipse.jdt.core.dom.SuperConstructorInvocation;
@@ -903,6 +908,10 @@ public final class JDTUtils {
 									}
 									IMethod setter = GetterSetterUtil.getSetter(field);
 									if (setter != null && JavaModelUtil.isSameMethodSignature(setter.getElementName(), setter.getParameterTypes(), false, method)) {
+										nameRange = field.getNameRange();
+										break;
+									}
+									if (method.getElementName().equals(field.getElementName())) {
 										nameRange = field.getNameRange();
 										break;
 									}
@@ -2178,6 +2187,90 @@ public final class JDTUtils {
 				} else {
 					location = toLocation(classFile, 0, 0);
 					locations.add(location);
+				}
+			} finally {
+				if (workingCopy != null) {
+					workingCopy.discardWorkingCopy();
+				}
+			}
+		}
+		return locations;
+	}
+
+	public static List<Location> searchDecompiledSources(IClassFile classFile, String searchName, IProgressMonitor monitor) throws JavaModelException {
+		PreferenceManager preferencesManager = JavaLanguageServerPlugin.getPreferencesManager();
+		if (preferencesManager == null || !preferencesManager.isClientSupportsClassFileContent() || !preferencesManager.getPreferences().isIncludeDecompiledSources()) {
+			return Collections.emptyList();
+		}
+		ContentProviderManager contentProvider = JavaLanguageServerPlugin.getContentProviderManager();
+		String contents;
+		try {
+			contents = contentProvider.getSource(classFile, new NullProgressMonitor());
+		} catch (Exception e) {
+			JavaLanguageServerPlugin.logException(e.getMessage(), e);
+			return Collections.emptyList();
+		}
+		if (monitor != null && monitor.isCanceled()) {
+			return Collections.emptyList();
+		}
+		List<Location> locations = new ArrayList<>();
+		if (contents != null && !contents.isBlank()) {
+			ICompilationUnit workingCopy = getWorkingCopy(classFile, contents, monitor);
+			try {
+				final ASTParser parser = ASTParser.newParser(IASTSharedValues.SHARED_AST_LEVEL);
+				parser.setResolveBindings(true);
+				parser.setKind(ASTParser.K_COMPILATION_UNIT);
+				parser.setStatementsRecovery(false);
+				parser.setBindingsRecovery(false);
+				parser.setSource(workingCopy);
+				parser.setIgnoreMethodBodies(false);
+				CompilationUnit unit = (CompilationUnit) parser.createAST(monitor);
+				if (monitor != null && monitor.isCanceled()) {
+					return Collections.emptyList();
+				}
+				Map<String, SimpleName> bindingNodes = new LinkedHashMap<>();
+				unit.accept(new ASTVisitor() {
+					@Override
+					public boolean visit(SimpleName node) {
+						if (node.getIdentifier().equals(searchName)) {
+							ASTNode parent = node.getParent();
+							if ((parent instanceof MethodInvocation mi && mi.getName() == node)
+									|| (parent instanceof FieldAccess fa && fa.getName() == node)
+									|| (parent instanceof QualifiedName qn && qn.getName() == node)) {
+								IBinding binding = node.resolveBinding();
+								String key = binding != null ? binding.getKey() : "";
+								bindingNodes.putIfAbsent(key, node);
+							}
+						}
+						return true;
+					}
+				});
+				if (!bindingNodes.isEmpty()) {
+					String uriString = toUri(classFile);
+					IDocument document = new Document(contents);
+					Set<Integer> seenOffsets = new HashSet<>();
+					for (SimpleName nameNode : bindingNodes.values()) {
+						OccurrencesFinder finder = new OccurrencesFinder();
+						finder.initialize(unit, nameNode);
+						OccurrenceLocation[] occurrences = finder.getOccurrences();
+						if (occurrences != null) {
+							for (OccurrenceLocation occurrence : occurrences) {
+								int offset = occurrence.getOffset();
+								if (seenOffsets.add(offset)) {
+									int length = occurrence.getLength();
+									Range range;
+									if (offset >= 0 && length > 0 && offset + length <= contents.length()) {
+										int[] start = JsonRpcHelpers.toLine(document, offset);
+										int[] end = JsonRpcHelpers.toLine(document, offset + length);
+										range = new Range(new Position(start[0], start[1]), new Position(end[0], end[1]));
+									} else {
+										range = new Range();
+									}
+									locations.add(new Location(uriString, range));
+								}
+							}
+						}
+					}
 				}
 			} finally {
 				if (workingCopy != null) {
